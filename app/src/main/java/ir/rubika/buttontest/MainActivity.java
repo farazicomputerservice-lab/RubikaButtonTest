@@ -1,33 +1,78 @@
 package ir.rubika.buttontest;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.text.InputType;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.SecureRandom;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+import ir.rubika.nativebridge.Client;
+import ir.rubika.nativebridge.Rubikabridge;
+
 public class MainActivity extends Activity {
+    private static final String PREFS = "control_settings";
+    private static final String KEY_ALIAS = "rubika_account_session_key_v1";
+    private static final String KEY_PASSPHRASE = "encrypted_session_passphrase";
+
+    private Client bridge;
+    private EditText phoneInput;
+    private EditText targetInput;
     private TextView status;
+    private Button connectButton;
+    private Button wolButton;
+    private Button powerButton;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private volatile boolean eventPumpRunning = true;
+    private volatile boolean connected = false;
+    private volatile boolean loginStarted = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.rgb(244, 247, 251));
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        bridge = Rubikabridge.createClient();
         buildUi();
+        startEventPump();
+
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String savedPhone = prefs.getString("phone", "");
+        String savedTarget = prefs.getString("target", "");
+        phoneInput.setText(savedPhone);
+        targetInput.setText(savedTarget);
+        if (!savedPhone.isEmpty() && !savedTarget.isEmpty()) {
+            phoneInput.postDelayed(this::beginLogin, 500);
+        }
     }
 
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22), dp(26), dp(22), dp(22));
+        root.setPadding(dp(22), dp(24), dp(22), dp(22));
         root.setBackgroundColor(Color.rgb(244, 247, 251));
 
         TextView title = new TextView(this);
@@ -36,35 +81,50 @@ public class MainActivity extends Activity {
         title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
-        root.addView(title, params(-1, -2, 0, 0, 0, dp(8)));
+        root.addView(title, params(-1, -2, 0, 0, 0, dp(5)));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("ارسال فرمان از حساب شخصی روبیکای شما");
+        subtitle.setText("ارسال مستقیم فرمان از حساب شخصی روبیکا");
         subtitle.setTextColor(Color.rgb(95, 108, 125));
         subtitle.setTextSize(14);
         subtitle.setGravity(Gravity.CENTER);
-        root.addView(subtitle, params(-1, -2, 0, 0, 0, dp(28)));
+        root.addView(subtitle, params(-1, -2, 0, 0, 0, dp(18)));
 
-        Button wol = makeButton("⚡   ارسال فرمان WOL", Color.rgb(23, 74, 126));
-        wol.setOnClickListener(v -> shareAsUser("WOL"));
-        root.addView(wol, params(-1, dp(64), 0, 0, 0, dp(16)));
+        phoneInput = makeInput("شماره موبایل روبیکا با کد کشور، مثل +98912...", InputType.TYPE_CLASS_PHONE);
+        root.addView(phoneInput, params(-1, dp(54), 0, 0, 0, dp(10)));
 
-        Button power = makeButton("⏻   ارسال فرمان POWER", Color.rgb(23, 99, 68));
-        power.setOnClickListener(v -> shareAsUser("POWER"));
-        root.addView(power, params(-1, dp(64), 0, 0, 0, dp(22)));
+        targetInput = makeInput("شناسه ربات با b0... یا نام‌کاربری @bot", InputType.TYPE_CLASS_TEXT);
+        root.addView(targetInput, params(-1, dp(54), 0, 0, 0, dp(12)));
+
+        connectButton = makeButton("ورود / اتصال به حساب روبیکا", Color.rgb(67, 83, 112));
+        connectButton.setOnClickListener(v -> beginLogin());
+        root.addView(connectButton, params(-1, dp(56), 0, 0, 0, dp(18)));
+
+        wolButton = makeButton("⚡   ارسال فرمان WOL", Color.rgb(23, 74, 126));
+        wolButton.setEnabled(false);
+        wolButton.setAlpha(0.48f);
+        wolButton.setOnClickListener(v -> sendCommand("WOL"));
+        root.addView(wolButton, params(-1, dp(64), 0, 0, 0, dp(12)));
+
+        powerButton = makeButton("⏻   ارسال فرمان POWER", Color.rgb(23, 99, 68));
+        powerButton.setEnabled(false);
+        powerButton.setAlpha(0.48f);
+        powerButton.setOnClickListener(v -> sendCommand("POWER"));
+        root.addView(powerButton, params(-1, dp(64), 0, 0, 0, dp(18)));
 
         status = new TextView(this);
-        status.setText("آماده ارسال");
+        status.setText("برای شروع، شماره روبیکا و شناسه یا نام‌کاربری ربات را وارد کن.");
         status.setTextColor(Color.rgb(55, 70, 90));
         status.setTextSize(14);
         status.setGravity(Gravity.CENTER);
-        root.addView(status, params(-1, -2, 0, 0, 0, dp(18)));
+        status.setPadding(dp(8), dp(6), dp(8), dp(6));
+        root.addView(status, params(-1, -2, 0, 0, 0, dp(14)));
 
         TextView note = new TextView(this);
-        note.setText("روش کار: با زدن هر دکمه، روبیکا باز می‌شود و متن فرمان آماده اشتراک‌گذاری است. گفتگوی بات خود را انتخاب کنید و دکمه ارسال را داخل روبیکا بزنید. پس از ارسال، پیام به نام حساب شخصی شما در چت ثبت می‌شود و Wemos می‌تواند آن را با getUpdates دریافت کند.\n\nاین نسخه از Bot API و توکن بات برای ارسال استفاده نمی‌کند. ارسال نهایی باید توسط خودتان در روبیکا تأیید شود.");
+        note.setText("ورود فقط یک‌بار با کد تأیید روبیکا انجام می‌شود. نشست در فضای خصوصی برنامه و با کلید Android Keystore نگه‌داری می‌شود. پس از اتصال، دکمه‌ها پیام را مستقیم از حساب کاربری شما می‌فرستند؛ برنامه روبیکا باز نمی‌شود. این اتصال از کتابخانه غیررسمی حساب کاربری استفاده می‌کند.");
         note.setTextColor(Color.rgb(105, 74, 28));
-        note.setTextSize(13);
-        note.setPadding(dp(15), dp(15), dp(15), dp(15));
+        note.setTextSize(12);
+        note.setPadding(dp(14), dp(13), dp(14), dp(13));
         GradientDrawable noteBg = new GradientDrawable();
         noteBg.setColor(Color.rgb(255, 239, 213));
         noteBg.setCornerRadius(dp(14));
@@ -74,39 +134,192 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private EditText makeInput(String hint, int inputType) {
+        EditText edit = new EditText(this);
+        edit.setSingleLine(true);
+        edit.setTextSize(14);
+        edit.setHint(hint);
+        edit.setInputType(inputType);
+        edit.setTextColor(Color.rgb(28, 41, 59));
+        edit.setHintTextColor(Color.rgb(130, 140, 153));
+        edit.setPadding(dp(14), 0, dp(14), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), Color.rgb(220, 226, 234));
+        edit.setBackground(bg);
+        return edit;
+    }
+
     private Button makeButton(String text, int color) {
         Button button = new Button(this);
         button.setText(text);
-        button.setTextSize(17);
+        button.setTextSize(16);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(Color.WHITE);
         button.setAllCaps(false);
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
-        button.setElevation(dp(7));
+        button.setElevation(dp(5));
         return button;
     }
 
-    private void shareAsUser(String command) {
-        Intent rubikaIntent = new Intent(Intent.ACTION_SEND);
-        rubikaIntent.setType("text/plain");
-        rubikaIntent.putExtra(Intent.EXTRA_TEXT, command);
-        // Try opening Rubika directly. If its share activity is unavailable,
-        // fall back to Android's normal share chooser.
-        rubikaIntent.setPackage("app.rbmain.a");
-        try {
-            status.setText("روبیکا باز می‌شود؛ گفتگوی بات را انتخاب و ارسال را تأیید کنید.");
-            startActivity(rubikaIntent);
-        } catch (ActivityNotFoundException ex) {
-            Intent chooserIntent = new Intent(Intent.ACTION_SEND);
-            chooserIntent.setType("text/plain");
-            chooserIntent.putExtra(Intent.EXTRA_TEXT, command);
-            try {
-                status.setText("روبیکا را از فهرست اشتراک‌گذاری انتخاب کنید.");
-                startActivity(Intent.createChooser(chooserIntent, "ارسال فرمان با حساب روبیکای من"));
-            } catch (ActivityNotFoundException chooserError) {
-                status.setText("برنامه‌ای برای ارسال متن پیدا نشد. نصب بودن روبیکا را بررسی کنید.");
-            }
+    private void beginLogin() {
+        if (loginStarted || connected) return;
+        String phone = phoneInput.getText().toString().trim();
+        String target = targetInput.getText().toString().trim();
+        if (phone.isEmpty() || target.isEmpty()) {
+            status.setText("شماره موبایل و شناسه یا نام‌کاربری ربات را وارد کن.");
+            return;
         }
+        if (!phone.startsWith("+")) {
+            status.setText("شماره را با کد کشور وارد کن؛ برای ایران با +98 شروع شود.");
+            return;
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("phone", phone)
+                .putString("target", target)
+                .apply();
+        try {
+            String passphrase = getSessionPassphrase();
+            String sessionPath = new File(getFilesDir(), "rubika-user-session.db").getAbsolutePath();
+            loginStarted = true;
+            connectButton.setEnabled(false);
+            status.setText("در حال اتصال امن به حساب روبیکا...");
+            bridge.beginLogin(phone, sessionPath, passphrase);
+        } catch (Exception e) {
+            loginStarted = false;
+            connectButton.setEnabled(true);
+            status.setText("آماده‌سازی فضای امن نشست ناموفق بود: " + e.getMessage());
+        }
+    }
+
+    private String getSessionPassphrase() throws Exception {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        SecretKey key = (SecretKey) keyStore.getKey(KEY_ALIAS, null);
+        if (key == null) {
+            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build();
+            generator.init(spec);
+            key = generator.generateKey();
+        }
+
+        String saved = prefs.getString(KEY_PASSPHRASE, null);
+        if (saved != null) {
+            byte[] packed = Base64.decode(saved, Base64.NO_WRAP);
+            byte[] iv = new byte[12];
+            byte[] encrypted = new byte[packed.length - iv.length];
+            System.arraycopy(packed, 0, iv, 0, iv.length);
+            System.arraycopy(packed, iv.length, encrypted, 0, encrypted.length);
+            Cipher decrypt = Cipher.getInstance("AES/GCM/NoPadding");
+            decrypt.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            return new String(decrypt.doFinal(encrypted), StandardCharsets.UTF_8);
+        }
+
+        byte[] randomSecret = new byte[32];
+        new SecureRandom().nextBytes(randomSecret);
+        Cipher encrypt = Cipher.getInstance("AES/GCM/NoPadding");
+        encrypt.init(Cipher.ENCRYPT_MODE, key);
+        byte[] iv = encrypt.getIV();
+        byte[] encrypted = encrypt.doFinal(randomSecret);
+        byte[] packed = new byte[iv.length + encrypted.length];
+        System.arraycopy(iv, 0, packed, 0, iv.length);
+        System.arraycopy(encrypted, 0, packed, iv.length, encrypted.length);
+        prefs.edit().putString(KEY_PASSPHRASE, Base64.encodeToString(packed, Base64.NO_WRAP)).apply();
+        return Base64.encodeToString(randomSecret, Base64.NO_WRAP);
+    }
+
+    private void startEventPump() {
+        Thread pump = new Thread(() -> {
+            while (eventPumpRunning) {
+                try {
+                    String event = bridge.nextEvent();
+                    if (event == null) continue;
+                    runOnUiThread(() -> handleBridgeEvent(event));
+                    if ("CLOSED".equals(event)) return;
+                } catch (Exception e) {
+                    if (eventPumpRunning) runOnUiThread(() -> status.setText("ارتباط داخلی برنامه قطع شد: " + e.getMessage()));
+                    return;
+                }
+            }
+        }, "RubikaAccountEvents");
+        pump.setDaemon(true);
+        pump.start();
+    }
+
+    private void handleBridgeEvent(String event) {
+        if (event.startsWith("PROMPT|")) {
+            showVerificationPrompt(event.substring("PROMPT|".length()));
+        } else if ("LOGIN_WORKING".equals(event)) {
+            status.setText("درخواست ورود ارسال شد؛ در انتظار تأیید روبیکا...");
+        } else if ("LOGIN_OK".equals(event)) {
+            connected = true;
+            loginStarted = false;
+            connectButton.setEnabled(true);
+            connectButton.setText("حساب روبیکا متصل است");
+            wolButton.setEnabled(true);
+            wolButton.setAlpha(1f);
+            powerButton.setEnabled(true);
+            powerButton.setAlpha(1f);
+            status.setText("اتصال موفق است. فرمان‌ها از حساب شخصی شما ارسال می‌شوند.");
+        } else if (event.startsWith("LOGIN_ERROR|")) {
+            connected = false;
+            loginStarted = false;
+            connectButton.setEnabled(true);
+            connectButton.setText("تلاش دوباره برای اتصال");
+            wolButton.setEnabled(false);
+            wolButton.setAlpha(0.48f);
+            powerButton.setEnabled(false);
+            powerButton.setAlpha(0.48f);
+            status.setText("خطای ورود: " + event.substring("LOGIN_ERROR|".length()));
+        }
+    }
+
+    private void showVerificationPrompt(String hint) {
+        boolean password = hint.toLowerCase().contains("password") || hint.contains("رمز");
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(password
+                ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                : InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setHint(password ? "رمز دومرحله‌ای روبیکا" : "کد تأیید روبیکا");
+        new AlertDialog.Builder(this)
+                .setTitle(password ? "تأیید دومرحله‌ای" : "کد ورود روبیکا")
+                .setMessage("کد را فقط در همین برنامه وارد کن. این کد برای سازنده برنامه ارسال نمی‌شود.")
+                .setView(input)
+                .setCancelable(false)
+                .setPositiveButton("تأیید", (dialog, which) -> bridge.submitCode(input.getText().toString()))
+                .setNegativeButton("لغو", (dialog, which) -> bridge.submitCode(""))
+                .show();
+    }
+
+    private void sendCommand(String command) {
+        if (!connected) {
+            status.setText("ابتدا حساب روبیکا را متصل کن.");
+            return;
+        }
+        String target = targetInput.getText().toString().trim();
+        wolButton.setEnabled(false);
+        powerButton.setEnabled(false);
+        status.setText("در حال ارسال " + command + " از حساب شخصی شما...");
+        executor.execute(() -> {
+            String error = bridge.sendMessage(target, command);
+            runOnUiThread(() -> {
+                wolButton.setEnabled(true);
+                powerButton.setEnabled(true);
+                if (error == null || error.isEmpty()) {
+                    status.setText("پیام " + command + " با موفقیت از حساب شخصی شما ارسال شد.");
+                } else {
+                    status.setText(error);
+                }
+            });
+        });
     }
 
     private LinearLayout.LayoutParams params(int width, int height, int left, int top, int right, int bottom) {
@@ -117,5 +330,13 @@ public class MainActivity extends Activity {
 
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override
+    protected void onDestroy() {
+        eventPumpRunning = false;
+        if (bridge != null) bridge.close();
+        executor.shutdownNow();
+        super.onDestroy();
     }
 }

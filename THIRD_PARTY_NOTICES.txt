@@ -1,0 +1,9 @@
+This application embeds the ParsRubika Go library v4 for Rubika user-account access.
+
+Project: https://github.com/AbolfazlZarei-dev/ParsRubika-bot-go
+Documentation: https://docs.parsrubika.ir/
+License: LGPL-3.0 (verify the upstream LICENSE file for the exact terms).
+
+The account client is an unofficial third-party implementation and is not made,
+operated, or endorsed by Rubika. The application uses the account API, not the
+official Bot API, so messages are sent as the signed-in user account.
