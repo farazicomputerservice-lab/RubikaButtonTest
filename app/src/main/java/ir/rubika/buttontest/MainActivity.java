@@ -30,8 +30,8 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-import ir.rubika.nativebridge.Client;
-import ir.rubika.nativebridge.Rubikabridge;
+import ir.rubika.nativebridge.rubikabridge.Client;
+import ir.rubika.nativebridge.rubikabridge.Rubikabridge;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "control_settings";

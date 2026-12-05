@@ -68,7 +68,7 @@ jobs:
           test -s app/libs/rubikabridge.aar
           unzip -l app/libs/rubikabridge.aar
           unzip -p app/libs/rubikabridge.aar classes.jar > /tmp/rubikabridge-classes.jar
-          jar tf /tmp/rubikabridge-classes.jar | grep -E 'ir/rubika/nativebridge/(Client|Rubikabridge)\.class'
+          jar tf /tmp/rubikabridge-classes.jar | grep -E 'ir/rubika/nativebridge/rubikabridge/(Client|Rubikabridge)\.class'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
