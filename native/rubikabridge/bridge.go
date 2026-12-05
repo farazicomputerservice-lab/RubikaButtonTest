@@ -27,6 +27,7 @@ type Client struct {
 	codes           chan string
 	closed          bool
 	motionListening bool
+	phone           string
 }
 
 var botGUIDPattern = regexp.MustCompile(`b0[A-Za-z0-9]{12,}`)
@@ -56,11 +57,11 @@ func (c *Client) pushEvent(value string) {
 	}
 }
 
-// BeginLogin starts a user-account session. The encrypted JSON session file is
-// stored in the app-private files directory with the supplied passphrase.
-func (c *Client) BeginLogin(phone, sessionPath, passphrase string) {
-	if strings.TrimSpace(phone) == "" || strings.TrimSpace(sessionPath) == "" || passphrase == "" {
-		c.pushEvent("LOGIN_ERROR|شماره، مسیر نشست یا کلید امن خالی است.")
+// BeginLogin starts or restores a user-account session. The session is stored
+// at the exact .bin path inside Android's private app files directory.
+func (c *Client) BeginLogin(phone, sessionPath string) {
+	if strings.TrimSpace(phone) == "" || strings.TrimSpace(sessionPath) == "" {
+		c.pushEvent("LOGIN_ERROR|شماره یا مسیر نشست خالی است.")
 		return
 	}
 
@@ -81,14 +82,11 @@ func (c *Client) BeginLogin(phone, sessionPath, passphrase string) {
 	c.motionListening = false
 	c.mu.Unlock()
 
-	// FileStore appends .bin when the supplied name does not already end
-	// with .bin. Check both forms so the UI reports restore accurately.
+	// The Android layer supplies a stable filename ending in .bin, so the
+	// FileStore uses this exact private path on every launch.
 	hasSession := false
-	for _, candidate := range []string{sessionPath, sessionPath + ".bin"} {
-		if info, statErr := os.Stat(candidate); statErr == nil && info.Size() > 0 {
-			hasSession = true
-			break
-		}
+	if info, statErr := os.Stat(sessionPath); statErr == nil && info.Size() > 0 {
+		hasSession = true
 	}
 	if hasSession {
 		c.pushEvent("SESSION_RESTORE")
@@ -98,7 +96,7 @@ func (c *Client) BeginLogin(phone, sessionPath, passphrase string) {
 
 	acc, err := account.New(
 		account.WithPhoneNumber(phone),
-		account.WithFileSessionPassphrase(sessionPath, passphrase),
+		account.WithFileSession(sessionPath),
 		account.WithCodeProvider(func(ctx context.Context, hint string) (string, error) {
 			c.pushEvent("PROMPT|" + hint)
 			select {
@@ -119,6 +117,7 @@ func (c *Client) BeginLogin(phone, sessionPath, passphrase string) {
 
 	c.mu.Lock()
 	c.acc = acc
+	c.phone = phone
 	c.mu.Unlock()
 
 	go func() {
@@ -134,6 +133,11 @@ func (c *Client) BeginLogin(phone, sessionPath, passphrase string) {
 		c.ready = true
 		c.mu.Unlock()
 		c.pushEvent("LOGIN_OK")
+		if info, statErr := os.Stat(sessionPath); statErr == nil && info.Size() > 0 {
+			c.pushEvent(fmt.Sprintf("SESSION_SAVED|%d", info.Size()))
+		} else {
+			c.pushEvent("SESSION_SAVE_WARNING|ورود موفق بود، اما فایل نشست روی حافظه ذخیره نشد.")
+		}
 	}()
 }
 
@@ -249,6 +253,7 @@ func (c *Client) StartMotionMonitor(target string) string {
 	c.mu.RLock()
 	ctx := c.ctx
 	alreadyListening := c.motionListening
+	phone := c.phone
 	c.mu.RUnlock()
 	if alreadyListening {
 		return ""
@@ -265,19 +270,32 @@ func (c *Client) StartMotionMonitor(target string) string {
 		return "بررسی ربات برای پایش سنسور ناموفق بود: " + err.Error()
 	}
 
+	// Register before starting the WebSocket loop. Messages{} matches every
+	// MessageUpdates event; the callback narrows it to this bot and PIR markers.
 	acc.AddListener(func(_ context.Context, event *events.Event) error {
 		if event == nil {
 			return nil
 		}
 
-		// Accept only updates belonging to the configured bot conversation.
-		// Depending on the Rubika update shape, the bot GUID can appear as
-		// either the chat GUID or the message author GUID.
-		if event.ObjectGUID() != guid && event.AuthorGUID() != guid {
+		messageText := strings.TrimSpace(event.Text())
+		if messageText == "" {
+			if message := event.Message(); message != nil {
+				messageText = strings.TrimSpace(message.Text())
+			}
+		}
+		if !strings.HasPrefix(messageText, "PIR|") {
 			return nil
 		}
 
-		messageText := strings.TrimSpace(event.Text())
+		chatGUID := strings.TrimSpace(event.ObjectGUID())
+		authorGUID := strings.TrimSpace(event.AuthorGUID())
+		if chatGUID != guid && authorGUID != guid {
+			// Keep a useful diagnostic instead of silently discarding a PIR
+			// marker if Rubika reports a different private-chat GUID shape.
+			c.pushEvent("MOTION_DEBUG|پیام PIR رسید، اما شناسه گفت‌وگو/فرستنده با ربات تنظیم‌شده یکسان نبود.")
+			return nil
+		}
+
 		switch {
 		case strings.HasPrefix(messageText, "PIR|ON"):
 			c.pushEvent("MOTION_ON")
@@ -297,14 +315,10 @@ func (c *Client) StartMotionMonitor(target string) string {
 	c.motionListening = true
 	c.mu.Unlock()
 
-	go func() {
-		if listenErr := acc.Listen(ctx); listenErr != nil && ctx.Err() == nil {
-			c.mu.Lock()
-			c.motionListening = false
-			c.mu.Unlock()
-			c.pushEvent("MOTION_ERROR|" + listenErr.Error())
-		}
-	}()
+	// Listen is the account WebSocket loop. Keep it alive for the lifetime of
+	// the service, and reopen the account socket with its saved session if the
+	// library reports a disconnect or a transient network error.
+	go c.listenMotionLoop(ctx, acc, phone, guid)
 
 	// Ask the Wemos for its current PIR state after the listener is registered.
 	time.Sleep(500 * time.Millisecond)
@@ -312,6 +326,56 @@ func (c *Client) StartMotionMonitor(target string) string {
 		c.pushEvent("MOTION_ERROR|درخواست وضعیت سنسور از Wemos ناموفق بود: " + sendErr)
 	}
 	return ""
+}
+
+func (c *Client) listenMotionLoop(ctx context.Context, acc *account.Account, phone, guid string) {
+	backoff := 2 * time.Second
+	for {
+		listenErr := acc.Listen(ctx)
+		if ctx.Err() != nil {
+			c.mu.Lock()
+			c.motionListening = false
+			c.mu.Unlock()
+			return
+		}
+
+		if listenErr != nil {
+			c.pushEvent("MOTION_ERROR|ارتباط زنده روبیکا قطع شد؛ تلاش برای اتصال مجدد: " + listenErr.Error())
+		} else {
+			c.pushEvent("MOTION_ERROR|کانال زنده روبیکا بسته شد؛ تلاش برای اتصال مجدد...")
+		}
+
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				<-timer.C
+			}
+			c.mu.Lock()
+			c.motionListening = false
+			c.mu.Unlock()
+			return
+		case <-timer.C:
+		}
+
+		if err := acc.Start(ctx, phone); err != nil {
+			c.pushEvent("MOTION_ERROR|بازیابی نشست/اتصال روبیکا ناموفق بود: " + err.Error())
+			if backoff < 30*time.Second {
+				backoff *= 2
+				if backoff > 30*time.Second {
+					backoff = 30 * time.Second
+				}
+			}
+			continue
+		}
+
+		backoff = 2 * time.Second
+		c.pushEvent("SYNC_LISTENING")
+		// STATUS re-synchronizes the current sensor state after every reconnect.
+		if _, err := acc.SendMessage(ctx, guid, "STATUS"); err != nil {
+			c.pushEvent("MOTION_ERROR|اتصال برگشت، اما دریافت وضعیت PIR ناموفق بود: " + err.Error())
+		}
+	}
 }
 
 // Close releases the user-account session and wakes the UI event thread.

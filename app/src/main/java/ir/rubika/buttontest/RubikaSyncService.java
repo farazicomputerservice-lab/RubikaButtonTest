@@ -1,0 +1,310 @@
+package ir.rubika.buttontest;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.IBinder;
+
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import ir.rubika.nativebridge.rubikabridge.Client;
+import ir.rubika.nativebridge.rubikabridge.Rubikabridge;
+
+/**
+ * Owns the logged-in Rubika account and its WebSocket listener independently
+ * from MainActivity. The foreground notification keeps Android from treating
+ * the live sync as an ordinary, disposable background task.
+ */
+public class RubikaSyncService extends Service {
+    public static final String ACTION_EVENT = "ir.rubika.buttontest.SYNC_EVENT";
+    public static final String ACTION_CONNECT = "ir.rubika.buttontest.CONNECT";
+    public static final String ACTION_SUBMIT_CODE = "ir.rubika.buttontest.SUBMIT_CODE";
+    public static final String ACTION_SEND_COMMAND = "ir.rubika.buttontest.SEND_COMMAND";
+    public static final String EXTRA_EVENT = "event";
+    public static final String EXTRA_PHONE = "phone";
+    public static final String EXTRA_TARGET = "target";
+    public static final String EXTRA_CODE = "code";
+    public static final String EXTRA_COMMAND = "command";
+
+    private static final String PREFS = "control_settings";
+    private static final String CHANNEL_SYNC = "rubika_live_sync";
+    private static final String CHANNEL_ALERT = "pir_motion_alerts";
+    private static final int NOTIFICATION_ID = 7101;
+    private static final int MOTION_NOTIFICATION_ID = 7102;
+
+    private Client bridge;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private volatile boolean eventLoopRunning = true;
+    private volatile boolean connected = false;
+    private volatile boolean loginStarted = false;
+    private volatile boolean monitorStarted = false;
+    private volatile boolean foregroundStarted = false;
+    private String phone = "";
+    private String target = "";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannels();
+        bridge = Rubikabridge.createClient();
+        startNativeEventLoop();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        ensureForeground("در حال آماده‌سازی اتصال زنده روبیکا...");
+
+        if (intent == null) {
+            SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+            phone = p.getString("phone", "");
+            target = p.getString("target", "");
+            connectIfNeeded();
+            return START_STICKY;
+        }
+
+        String action = intent.getAction();
+        if (ACTION_CONNECT.equals(action)) {
+            String newPhone = intent.getStringExtra(EXTRA_PHONE);
+            String newTarget = intent.getStringExtra(EXTRA_TARGET);
+            if (newPhone != null && !newPhone.trim().isEmpty()) phone = newPhone.trim();
+            if (newTarget != null && !newTarget.trim().isEmpty()) target = newTarget.trim();
+            if (!phone.isEmpty() && !target.isEmpty()) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString("phone", phone).putString("target", target).commit();
+            }
+            connectIfNeeded();
+        } else if (ACTION_SUBMIT_CODE.equals(action)) {
+            String code = intent.getStringExtra(EXTRA_CODE);
+            bridge.submitCode(code == null ? "" : code);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("pending_prompt").apply();
+        } else if (ACTION_SEND_COMMAND.equals(action)) {
+            String command = intent.getStringExtra(EXTRA_COMMAND);
+            sendCommand(command == null ? "" : command);
+        }
+        return START_STICKY;
+    }
+
+    private void connectIfNeeded() {
+        if (connected) {
+            emit("LOGIN_OK");
+            startMotionMonitorIfNeeded();
+            return;
+        }
+        if (loginStarted) return;
+        if (phone.isEmpty() || target.isEmpty()) {
+            emit("LOGIN_ERROR|شماره و شناسه ربات ذخیره نشده است.");
+            return;
+        }
+        loginStarted = true;
+        String sessionPath = new File(getFilesDir(), "rubika-user-session.bin").getAbsolutePath();
+        bridge.beginLogin(phone, sessionPath);
+    }
+
+    private void startNativeEventLoop() {
+        Thread t = new Thread(() -> {
+            while (eventLoopRunning) {
+                String event;
+                try {
+                    event = bridge.nextEvent();
+                } catch (Throwable error) {
+                    if (eventLoopRunning) emit("MOTION_ERROR|دریافت رویداد روبیکا متوقف شد: " + error.getMessage());
+                    return;
+                }
+                if (event == null) continue;
+                handleNativeEvent(event);
+                if ("CLOSED".equals(event)) return;
+            }
+        }, "RubikaForegroundSyncEvents");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void handleNativeEvent(String event) {
+        if (event.startsWith("PROMPT|")) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pending_prompt", event).apply();
+            updateForeground("برای تکمیل ورود، برنامه را باز کن و کد روبیکا را وارد کن.");
+            emit(event);
+            return;
+        }
+        if ("LOGIN_OK".equals(event)) {
+            connected = true;
+            loginStarted = false;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("pending_prompt").apply();
+            updateForeground("اتصال زنده روبیکا برقرار است؛ پایش PIR فعال می‌شود.");
+            emit(event);
+            startMotionMonitorIfNeeded();
+            return;
+        }
+        if (event.startsWith("LOGIN_ERROR|")) {
+            connected = false;
+            loginStarted = false;
+            monitorStarted = false;
+            updateForeground("اتصال قطع شد؛ برای اتصال دوباره برنامه را باز کن.");
+            emit(event);
+            return;
+        }
+        if (event.startsWith("MOTION_ON")) {
+            saveMotionState("ON");
+            updateForeground("هشدار: حرکت توسط سنسور PIR تشخیص داده شد.");
+            showMotionNotification();
+            emit("MOTION_ON");
+            return;
+        }
+        if (event.startsWith("MOTION_OFF")) {
+            saveMotionState("OFF");
+            updateForeground("اتصال زنده برقرار است؛ محیط آرام است.");
+            cancelMotionNotification();
+            emit("MOTION_OFF");
+            return;
+        }
+        if (event.startsWith("MOTION_WAIT")) {
+            saveMotionState("UNKNOWN");
+            updateForeground("در انتظار آماده‌شدن سنسور PIR...");
+            emit("MOTION_WAIT");
+            return;
+        }
+        if (event.startsWith("MOTION_ERROR|")) {
+            updateForeground("مشکل در ارتباط سنسور؛ تلاش برای اتصال مجدد...");
+            emit(event);
+            return;
+        }
+        if ("SYNC_LISTENING".equals(event)) {
+            updateForeground("اتصال WebSocket روبیکا فعال است؛ دریافت زنده PIR ادامه دارد.");
+            emit(event);
+            return;
+        }
+        if (event.startsWith("MOTION_DEBUG|")) {
+            emit(event);
+            return;
+        }
+        if (event.startsWith("SESSION_") || "LOGIN_WORKING".equals(event)) {
+            emit(event);
+        }
+    }
+
+    private void startMotionMonitorIfNeeded() {
+        if (!connected || monitorStarted || target.isEmpty()) return;
+        monitorStarted = true;
+        io.execute(() -> {
+            String error = bridge.startMotionMonitor(target);
+            if (error == null || error.isEmpty()) {
+                emit("SYNC_LISTENING");
+                updateForeground("اتصال زنده برقرار است؛ دریافت پیوسته هشدارهای PIR فعال است.");
+            } else {
+                monitorStarted = false;
+                emit("MOTION_ERROR|" + error);
+                updateForeground("پایش PIR فعال نشد؛ برنامه را باز کن.");
+            }
+        });
+    }
+
+    private void sendCommand(String command) {
+        if (!connected) {
+            emit("COMMAND_RESULT|" + command + "|اتصال زنده روبیکا برقرار نیست.");
+            return;
+        }
+        io.execute(() -> {
+            String error = bridge.sendMessage(target, command);
+            emit("COMMAND_RESULT|" + command + "|" + (error == null ? "" : error));
+        });
+    }
+
+    private void saveMotionState(String state) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("motion_state", state).apply();
+    }
+
+    private void emit(String event) {
+        Intent broadcast = new Intent(ACTION_EVENT);
+        broadcast.setPackage(getPackageName());
+        broadcast.putExtra(EXTRA_EVENT, event);
+        sendBroadcast(broadcast);
+    }
+
+    private void ensureForeground(String detail) {
+        if (foregroundStarted) {
+            updateForeground(detail);
+            return;
+        }
+        startForeground(NOTIFICATION_ID, buildNotification(CHANNEL_SYNC, "پایش زنده روبیکا", detail, false));
+        foregroundStarted = true;
+    }
+
+    private void updateForeground(String detail) {
+        if (!foregroundStarted) return;
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        manager.notify(NOTIFICATION_ID, buildNotification(CHANNEL_SYNC, "پایش زنده روبیکا", detail, false));
+    }
+
+    private Notification buildNotification(String channel, String title, String text, boolean alert) {
+        Intent open = new Intent(this, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pending = PendingIntent.getActivity(this, 7101, open, flags);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, channel)
+                : new Notification.Builder(this);
+        builder.setSmallIcon(alert ? android.R.drawable.ic_dialog_alert : android.R.drawable.stat_notify_sync)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(pending)
+                .setOngoing(!alert)
+                .setAutoCancel(alert)
+                .setOnlyAlertOnce(!alert);
+        if (Build.VERSION.SDK_INT < 26) builder.setPriority(alert ? Notification.PRIORITY_HIGH : Notification.PRIORITY_LOW);
+        return builder.build();
+    }
+
+    private void createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        NotificationChannel sync = new NotificationChannel(CHANNEL_SYNC, "اتصال زنده روبیکا", NotificationManager.IMPORTANCE_LOW);
+        sync.setDescription("اتصال دائمی حساب روبیکا و دریافت وضعیت سنسور PIR");
+        sync.setShowBadge(false);
+        manager.createNotificationChannel(sync);
+        NotificationChannel alert = new NotificationChannel(CHANNEL_ALERT, "هشدار تشخیص حرکت", NotificationManager.IMPORTANCE_HIGH);
+        alert.setDescription("اعلان فوری هنگام تشخیص حرکت توسط PIR");
+        manager.createNotificationChannel(alert);
+    }
+
+    private void showMotionNotification() {
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            manager.notify(MOTION_NOTIFICATION_ID,
+                    buildNotification(CHANNEL_ALERT, "هشدار تشخیص حرکت", "سنسور PIR حرکت را تشخیص داده است.", true));
+        } catch (SecurityException ignored) { }
+    }
+
+    private void cancelMotionNotification() {
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        manager.cancel(MOTION_NOTIFICATION_ID);
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Deliberately keep the foreground sync alive when the user swipes
+        // MainActivity away from the recent-apps screen.
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
+    public void onDestroy() {
+        eventLoopRunning = false;
+        if (bridge != null) bridge.close();
+        io.shutdownNow();
+        foregroundStarted = false;
+        super.onDestroy();
+    }
+}

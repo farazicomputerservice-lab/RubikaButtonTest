@@ -10,8 +10,8 @@ android {
         applicationId 'ir.rubika.buttontest'
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName '2.1-persistent-session-pir'
+        versionCode 4
+        versionName '2.2-always-on-pir'
     }
 }
 dependencies {
