@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     id 'com.android.application'
 }
 
@@ -14,7 +14,7 @@ android {
         versionName '2.0-user-account'
     }
 }
-
 dependencies {
-    implementation fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
+    implementation files('libs/rubikabridge.aar')
 }
+
