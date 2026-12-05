@@ -180,6 +180,10 @@ func (c *Client) SendMessage(target, message string) string {
 		return err.Error()
 	}
 
+    if _, err := acc.GetBotInfo(ctx, guid); err != nil {
+        return "بررسی شناسه ربات ناموفق بود: " + err.Error()
+    }
+
 	c.mu.Lock()
 	started := c.started[guid]
 	c.mu.Unlock()
