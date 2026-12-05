@@ -306,8 +306,9 @@ public class MainActivity extends Activity {
         } else if ("SYNC_LISTENING".equals(event)) {
             status.setText("اتصال زنده روبیکا فعال است؛ پیام‌های PIR پیوسته دریافت می‌شوند.");
         } else if (event.startsWith("MOTION_DEBUG|")) {
-            motionDetail.setText(event.substring("MOTION_DEBUG|".length()));
-            status.setText("پیام PIR از روبیکا دریافت شد، اما منبع آن نیاز به بررسی دارد.");
+            String detail = event.substring("MOTION_DEBUG|".length());
+            motionDetail.setText(detail);
+            status.setText(detail);
         } else if ("MOTION_ON".equals(event)) {
             setMotionState(true);
             restoreMotionState();

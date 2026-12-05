@@ -11,27 +11,28 @@ import (
 
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account/listeners"
-	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account/matchers"
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/events"
 )
 
 // Client is a small gomobile-compatible bridge around the Rubika user-account
 // client. It deliberately exposes only strings and simple methods to Java.
 type Client struct {
-	mu              sync.RWMutex
-	acc             *account.Account
-	ctx             context.Context
-	cancel          context.CancelFunc
-	ready           bool
-	started         map[string]bool
-	events          chan string
-	codes           chan string
-	closed          bool
-	motionListening bool
-	phone           string
+	mu               sync.RWMutex
+	acc              *account.Account
+	ctx              context.Context
+	cancel           context.CancelFunc
+	ready            bool
+	started          map[string]bool
+	events           chan string
+	codes            chan string
+	closed           bool
+	motionListening  bool
+	lastMotionMarker string
+	phone            string
 }
 
 var botGUIDPattern = regexp.MustCompile(`b0[A-Za-z0-9]{12,}`)
+var pirMarkerPattern = regexp.MustCompile(`(?i)PIR\s*\|\s*(ON|OFF|WAIT)`)
 
 // CreateClient creates a bridge instance.
 func CreateClient() *Client {
@@ -81,6 +82,7 @@ func (c *Client) BeginLogin(phone, sessionPath string) {
 	c.ready = false
 	c.started = make(map[string]bool)
 	c.motionListening = false
+	c.lastMotionMarker = ""
 	c.mu.Unlock()
 
 	// The Android layer supplies a stable filename ending in .bin, so the
@@ -271,60 +273,40 @@ func (c *Client) StartMotionMonitor(target string) string {
 		return "بررسی ربات برای پایش سنسور ناموفق بود: " + err.Error()
 	}
 
-	// Register before starting the WebSocket loop. Messages{} matches every
-	// MessageUpdates event; the callback narrows it to this bot and PIR markers.
+	// Register a listener for every message update, not only updates that the
+	// library classifies as plain text. Bot API messages can have a different
+	// nested shape; the callback inspects both the Event and its raw JSON.
 	acc.AddListener(func(_ context.Context, event *events.Event) error {
 		if event == nil {
 			return nil
 		}
 
-		// Read text from the supported message accessors. The JSON fallback
-		// handles bot-originated message updates wrapped by the server.
 		messageText := strings.TrimSpace(event.Text())
-		if messageText == "" {
-			if message := event.Message(); message != nil {
+		if message := event.Message(); message != nil {
+			if messageText == "" {
 				messageText = strings.TrimSpace(message.Text())
-				if messageText == "" {
-					messageText = strings.TrimSpace(message.Str("text", "message_text"))
-				}
+			}
+			if messageText == "" {
+				messageText = strings.TrimSpace(message.Str("text", "message_text"))
+			}
+			if messageText == "" {
+				messageText = message.JSON("")
 			}
 		}
 		if messageText == "" {
-			messageText = event.Str("text", "message_text")
+			messageText = strings.TrimSpace(event.Str("text", "message_text"))
 		}
 		if messageText == "" {
 			messageText = event.JSON("")
 		}
 
-		marker := ""
-		for _, candidate := range []string{"PIR|ON", "PIR|OFF", "PIR|WAIT"} {
-			if strings.Contains(messageText, candidate) {
-				marker = candidate
-				break
-			}
-		}
-		if marker == "" {
-			return nil
-		}
-
-		chatGUID := strings.TrimSpace(event.ObjectGUID())
-		authorGUID := strings.TrimSpace(event.AuthorGUID())
-		if chatGUID != guid && authorGUID != guid {
-			// Do not silently drop explicit PIR status updates when the server
-			// reports a different GUID shape for bot-authored private messages.
-			c.pushEvent("MOTION_DEBUG|پیام PIR دریافت شد؛ شناسه گفت‌وگو با شناسه ربات متفاوت بود، اما وضعیت ثبت شد.")
-		}
-
-		switch marker {
-		case "PIR|ON":
-			c.pushEvent("MOTION_ON")
-		case "PIR|OFF":
-			c.pushEvent("MOTION_OFF")
-		case "PIR|WAIT":
-			c.pushEvent("MOTION_WAIT")
+		if !c.emitPIRMarker(messageText) {
+			// The complete update may contain the text in a nested block not
+			// covered by Event.Text(). This fallback searches the raw payload.
+			c.emitPIRMarker(event.JSON(""))
 		}
 		return nil
-	}, listeners.NewMessages(matchers.NewIsText("MessageUpdates")))
+	}, listeners.NewMessages(nil))
 
 	c.mu.Lock()
 	if c.motionListening {
@@ -332,19 +314,88 @@ func (c *Client) StartMotionMonitor(target string) string {
 		return ""
 	}
 	c.motionListening = true
+	c.lastMotionMarker = ""
 	c.mu.Unlock()
 
-	// Listen is the account WebSocket loop. Keep it alive for the lifetime of
-	// the service, and reopen the account socket with its saved session if the
-	// library reports a disconnect or a transient network error.
+	// Keep the live WebSocket listener. Some Rubika Bot API messages do not
+	// reliably surface as account MessageUpdates on every client session, so
+	// also poll the same bot conversation's history as a reliable fallback.
 	go c.listenMotionLoop(ctx, acc, phone, guid)
 
-	// Ask the Wemos for its current PIR state after the listener is registered.
+	// Ask the Wemos for its current PIR state after both receivers are ready.
 	time.Sleep(500 * time.Millisecond)
 	if sendErr := c.SendMessage(target, "STATUS"); sendErr != "" {
 		c.pushEvent("MOTION_ERROR|درخواست وضعیت سنسور از Wemos ناموفق بود: " + sendErr)
 	}
+	go c.pollMotionHistory(ctx, acc, guid)
+	c.pushEvent("MOTION_DEBUG|دریافت هشدار از تاریخچه گفت‌وگوی ربات نیز فعال شد؛ همگام‌سازی هر ۴ ثانیه انجام می‌شود.")
 	return ""
+}
+
+// emitPIRMarker finds a machine-readable PIR marker in an update or history
+// payload and emits it once per state transition. It returns true when a
+// marker was found, even if that state was already emitted by the other path.
+func (c *Client) emitPIRMarker(raw string) bool {
+	match := pirMarkerPattern.FindStringSubmatch(raw)
+	if len(match) < 2 {
+		return false
+	}
+	marker := strings.ToUpper(match[1])
+
+	c.mu.Lock()
+	if marker == c.lastMotionMarker {
+		c.mu.Unlock()
+		return true
+	}
+	c.lastMotionMarker = marker
+	c.mu.Unlock()
+
+	switch marker {
+	case "ON":
+		c.pushEvent("MOTION_ON")
+	case "OFF":
+		c.pushEvent("MOTION_OFF")
+	case "WAIT":
+		c.pushEvent("MOTION_WAIT")
+	}
+	return true
+}
+
+// pollMotionHistory reads the most recent messages from the bot conversation.
+// GetChatHistory returns newest-first, so the first PIR marker represents the
+// latest known sensor state. The WebSocket path remains active in parallel.
+func (c *Client) pollMotionHistory(ctx context.Context, acc *account.Account, guid string) {
+	ticker := time.NewTicker(4 * time.Second)
+	defer ticker.Stop()
+	firstCheck := true
+	lastError := ""
+
+	for {
+		requestCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		history, err := acc.GetChatHistory(requestCtx, guid, "", 20)
+		cancel()
+
+		if err != nil {
+			errorText := err.Error()
+			if errorText != lastError {
+				c.pushEvent("MOTION_DEBUG|خواندن تاریخچه گفت‌وگوی ربات ناموفق بود: " + errorText)
+				lastError = errorText
+			}
+		} else if history != nil {
+			lastError = ""
+			raw := history.JSON("")
+			if !c.emitPIRMarker(raw) && firstCheck {
+				c.pushEvent("MOTION_DEBUG|تاریخچه گفت‌وگوی ربات دریافت شد، اما هنوز پیام PIR|ON یا PIR|OFF در آن پیدا نشد.")
+			}
+		}
+		firstCheck = false
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (c *Client) listenMotionLoop(ctx context.Context, acc *account.Account, phone, guid string) {
