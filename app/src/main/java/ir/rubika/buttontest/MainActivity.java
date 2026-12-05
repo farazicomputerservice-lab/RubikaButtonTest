@@ -15,6 +15,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -33,7 +35,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private Button connectButton;
     private Button logoutButton;
-    private Button wolButton;
+    private final Button[] wolButtons = new Button[3];
+    private final EditText[] macInputs = new EditText[3];
     private Button powerButton;
     private LinearLayout motionCard;
     private ImageView motionIcon;
@@ -112,101 +115,201 @@ public class MainActivity extends Activity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22), dp(24), dp(22), dp(22));
-        root.setBackgroundColor(Color.rgb(244, 247, 251));
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setPadding(dp(18), dp(18), dp(18), dp(24));
+        root.setBackgroundColor(Color.rgb(243, 247, 252));
 
+        // Branded header card
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        header.setPadding(dp(18), dp(20), dp(18), dp(20));
+        GradientDrawable headerBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(24, 47, 78), Color.rgb(35, 83, 129)});
+        headerBg.setCornerRadius(dp(24));
+        header.setBackground(headerBg);
+        header.setElevation(dp(4));
+
+        ImageView brandIcon = new ImageView(this);
+        brandIcon.setImageResource(R.drawable.ic_network);
+        brandIcon.setColorFilter(Color.WHITE);
+        brandIcon.setContentDescription("شبکه کامپیوترها");
+        GradientDrawable iconCircle = new GradientDrawable();
+        iconCircle.setShape(GradientDrawable.OVAL);
+        iconCircle.setColor(0x2AFFFFFF);
+        iconCircle.setStroke(dp(1), 0x55FFFFFF);
+        brandIcon.setBackground(iconCircle);
+        brandIcon.setPadding(dp(12), dp(12), dp(12), dp(12));
+        header.addView(brandIcon, new LinearLayout.LayoutParams(dp(62), dp(62)));
+
+        LinearLayout headerTexts = new LinearLayout(this);
+        headerTexts.setOrientation(LinearLayout.VERTICAL);
+        headerTexts.setPadding(0, 0, dp(14), 0);
         TextView title = new TextView(this);
-        title.setText("کنترل لپ‌تاپ");
-        title.setTextColor(Color.rgb(24, 38, 58));
-        title.setTextSize(26);
+        title.setText("روشن کردن شبکه‌های کامپیوتری");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(25);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setGravity(Gravity.CENTER);
-        root.addView(title, params(-1, -2, 0, 0, 0, dp(5)));
+        headerTexts.addView(title, params(-1, -2, 0, 0, 0, dp(5)));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("اتصال زنده روبیکا برای کنترل و هشدار PIR");
-        subtitle.setTextColor(Color.rgb(95, 108, 125));
-        subtitle.setTextSize(14);
-        subtitle.setGravity(Gravity.CENTER);
-        root.addView(subtitle, params(-1, -2, 0, 0, 0, dp(18)));
+        subtitle.setText("مدیریت سه رایانه و پایش زنده با روبیکا");
+        subtitle.setTextColor(0xFFD9E7F5);
+        subtitle.setTextSize(13);
+        headerTexts.addView(subtitle, params(-1, -2, 0, 0, 0, 0));
+        header.addView(headerTexts, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(header, params(-1, -2, 0, 0, 0, dp(20)));
+
+        TextView accountLabel = new TextView(this);
+        accountLabel.setText("اتصال به حساب روبیکا");
+        accountLabel.setTextColor(Color.rgb(39, 57, 79));
+        accountLabel.setTextSize(15);
+        accountLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        root.addView(accountLabel, params(-1, -2, dp(3), 0, 0, dp(9)));
 
         phoneInput = makeInput("شماره موبایل روبیکا با کد کشور، مثل +98912...", InputType.TYPE_CLASS_PHONE);
-        root.addView(phoneInput, params(-1, dp(54), 0, 0, 0, dp(10)));
+        root.addView(phoneInput, params(-1, dp(56), 0, 0, 0, dp(10)));
 
         targetInput = makeInput("شناسه ربات با b0... یا نام‌کاربری @bot", InputType.TYPE_CLASS_TEXT);
-        root.addView(targetInput, params(-1, dp(54), 0, 0, 0, dp(12)));
+        root.addView(targetInput, params(-1, dp(56), 0, 0, 0, dp(12)));
 
-        connectButton = makeButton("ورود اولیه / اتصال زنده روبیکا", Color.rgb(67, 83, 112));
+        connectButton = makeIconButton("اتصال زنده روبیکا", Color.rgb(58, 76, 105), R.drawable.ic_link);
         connectButton.setOnClickListener(v -> beginLogin());
-        root.addView(connectButton, params(-1, dp(56), 0, 0, 0, dp(8)));
+        root.addView(connectButton, params(-1, dp(56), 0, 0, 0, dp(9)));
 
-        logoutButton = makeButton("خروج از حساب روبیکا", Color.rgb(166, 57, 57));
+        logoutButton = makeOutlinedIconButton("خروج از حساب روبیکا", Color.rgb(174, 57, 62), R.drawable.ic_logout);
         logoutButton.setVisibility(View.GONE);
         logoutButton.setOnClickListener(v -> confirmLogout());
-        root.addView(logoutButton, params(-1, dp(44), 0, 0, 0, dp(14)));
+        root.addView(logoutButton, params(-1, dp(48), 0, 0, 0, dp(22)));
 
-        wolButton = makeButton("⚡   ارسال فرمان WOL", Color.rgb(23, 74, 126));
-        wolButton.setEnabled(false);
-        wolButton.setAlpha(0.48f);
-        wolButton.setOnClickListener(v -> sendCommand("WOL"));
-        root.addView(wolButton, params(-1, dp(64), 0, 0, 0, dp(12)));
+        TextView commandsLabel = new TextView(this);
+        commandsLabel.setText("کامپیوترهای شبکه  •  Wake-on-LAN");
+        commandsLabel.setTextColor(Color.rgb(39, 57, 79));
+        commandsLabel.setTextSize(15);
+        commandsLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        root.addView(commandsLabel, params(-1, -2, dp(3), 0, 0, dp(10)));
 
-        powerButton = makeButton("⏻   ارسال فرمان POWER", Color.rgb(23, 99, 68));
+        // Three configurable Wake-on-LAN targets. MAC addresses are saved on this phone.
+        final String[] computerNames = {"لپ‌تاپ Lenovo", "کامپیوتر دوم", "کامپیوتر سوم"};
+        final String[] macPreferenceKeys = {"mac_pc_1", "mac_pc_2", "mac_pc_3"};
+        final String[] defaultMacs = {"6C:4B:90:24:AE:F2", "", ""};
+        final int[] computerColors = {
+                Color.rgb(27, 91, 151), Color.rgb(37, 112, 145), Color.rgb(74, 91, 155)
+        };
+        SharedPreferences devicePrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            LinearLayout pcCard = new LinearLayout(this);
+            pcCard.setOrientation(LinearLayout.VERTICAL);
+            pcCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            pcCard.setPadding(dp(13), dp(11), dp(13), dp(13));
+            GradientDrawable pcCardBg = new GradientDrawable();
+            pcCardBg.setColor(Color.WHITE);
+            pcCardBg.setCornerRadius(dp(17));
+            pcCardBg.setStroke(dp(1), Color.rgb(222, 230, 239));
+            pcCard.setBackground(pcCardBg);
+            pcCard.setElevation(dp(2));
+
+            TextView pcName = new TextView(this);
+            pcName.setText(computerNames[i]);
+            pcName.setTextSize(15);
+            pcName.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            pcName.setTextColor(Color.rgb(36, 53, 75));
+            pcCard.addView(pcName, params(-1, -2, 0, 0, 0, dp(7)));
+
+            macInputs[i] = makeInput("MAC مثل AA:BB:CC:DD:EE:FF", InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            macInputs[i].setTextDirection(View.TEXT_DIRECTION_LTR);
+            macInputs[i].setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+            macInputs[i].setText(devicePrefs.getString(macPreferenceKeys[i], defaultMacs[i]));
+            macInputs[i].addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putString(macPreferenceKeys[index], s.toString().trim().toUpperCase(java.util.Locale.US))
+                            .apply();
+                }
+                @Override public void afterTextChanged(Editable e) { }
+            });
+            pcCard.addView(macInputs[i], params(-1, dp(49), 0, 0, 0, dp(9)));
+
+            wolButtons[i] = makeIconButton("روشن کردن " + computerNames[i], computerColors[i], R.drawable.ic_bolt);
+            wolButtons[i].setEnabled(false);
+            wolButtons[i].setAlpha(0.48f);
+            wolButtons[i].setOnClickListener(v -> sendWolCommand(index));
+            pcCard.addView(wolButtons[i], params(-1, dp(56), 0, 0, 0, 0));
+            root.addView(pcCard, params(-1, -2, 0, 0, 0, dp(11)));
+        }
+
+        powerButton = makeIconButton("فشار دکمه پاور لپ‌تاپ  •  POWER", Color.rgb(25, 119, 83), R.drawable.ic_power);
         powerButton.setEnabled(false);
         powerButton.setAlpha(0.48f);
         powerButton.setOnClickListener(v -> sendCommand("POWER"));
-        root.addView(powerButton, params(-1, dp(64), 0, 0, 0, dp(14)));
+        root.addView(powerButton, params(-1, dp(66), 0, 0, 0, dp(20)));
 
+        // PIR status card
         motionCard = new LinearLayout(this);
         motionCard.setOrientation(LinearLayout.HORIZONTAL);
         motionCard.setGravity(Gravity.CENTER_VERTICAL);
         motionCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        motionCard.setPadding(dp(15), dp(12), dp(15), dp(12));
+        motionCard.setPadding(dp(16), dp(14), dp(16), dp(14));
         motionIcon = new ImageView(this);
         motionIcon.setImageResource(R.drawable.ic_motion);
         motionIcon.setColorFilter(Color.rgb(120, 132, 148));
-        motionCard.addView(motionIcon, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        motionCard.addView(motionIcon, new LinearLayout.LayoutParams(dp(58), dp(58)));
 
         LinearLayout motionTexts = new LinearLayout(this);
         motionTexts.setOrientation(LinearLayout.VERTICAL);
         motionTexts.setGravity(Gravity.CENTER_VERTICAL);
-        motionTexts.setPadding(dp(12), 0, dp(8), 0);
+        motionTexts.setPadding(dp(14), 0, dp(8), 0);
         motionTitle = new TextView(this);
-        motionTitle.setText("تشخیص حرکت (PIR)");
+        motionTitle.setText("پایش حرکت  (PIR)");
         motionTitle.setTextColor(Color.rgb(35, 49, 68));
         motionTitle.setTextSize(16);
         motionTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        motionTexts.addView(motionTitle, params(-1, -2, 0, 0, 0, dp(4)));
+        motionTexts.addView(motionTitle, params(-1, -2, 0, 0, 0, dp(5)));
         motionDetail = new TextView(this);
-        motionDetail.setText("در انتظار اتصال زنده به روبیکا و Wemos");
+        motionDetail.setText("در انتظار وضعیت سنسور...");
         motionDetail.setTextColor(Color.rgb(105, 116, 132));
         motionDetail.setTextSize(12);
         motionTexts.addView(motionDetail, params(-1, -2, 0, 0, 0, 0));
         motionCard.addView(motionTexts, new LinearLayout.LayoutParams(0, -2, 1f));
-        root.addView(motionCard, params(-1, dp(88), 0, 0, 0, dp(16)));
+        root.addView(motionCard, params(-1, dp(94), 0, 0, 0, dp(15)));
         setMotionWaiting("سرویس پایش پس‌زمینه پس از اتصال روشن می‌شود.");
 
         status = new TextView(this);
         status.setText("شماره روبیکا و شناسه یا نام‌کاربری ربات را وارد کن.");
         status.setTextColor(Color.rgb(55, 70, 90));
-        status.setTextSize(14);
+        status.setTextSize(13);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(8), dp(6), dp(8), dp(6));
-        root.addView(status, params(-1, -2, 0, 0, 0, dp(12)));
+        status.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable statusBg = new GradientDrawable();
+        statusBg.setColor(Color.WHITE);
+        statusBg.setCornerRadius(dp(15));
+        statusBg.setStroke(dp(1), Color.rgb(226, 232, 240));
+        status.setBackground(statusBg);
+        root.addView(status, params(-1, -2, 0, 0, 0, dp(14)));
 
         TextView note = new TextView(this);
-        note.setText("پس از اتصال، سرویس دائمی روبیکا با اعلان ثابت در پس‌زمینه فعال می‌ماند؛ حتی اگر از صفحه برنامه خارج شوی. برای قطع پایش، برنامه را از تنظیمات اندروید Force Stop نکن. در گوشی‌های شیائومی، اجرای خودکار و محدودیت باتری را نیز مجاز کن.");
-        note.setTextColor(Color.rgb(105, 74, 28));
+        note.setText("نکته: پس از اتصال، پایش زنده روبیکا در پس‌زمینه فعال می‌ماند. در گوشی‌های شیائومی، اجرای خودکار را مجاز و محدودیت باتری را روی «بدون محدودیت» قرار بده. برای توقف پایش از خروج حساب استفاده کن.");
+        note.setTextColor(Color.rgb(112, 79, 34));
         note.setTextSize(12);
-        note.setPadding(dp(14), dp(13), dp(14), dp(13));
+        note.setLineSpacing(dp(2), 1f);
+        note.setPadding(dp(15), dp(14), dp(15), dp(14));
         GradientDrawable noteBg = new GradientDrawable();
-        noteBg.setColor(Color.rgb(255, 239, 213));
-        noteBg.setCornerRadius(dp(14));
+        noteBg.setColor(Color.rgb(255, 244, 222));
+        noteBg.setCornerRadius(dp(17));
+        noteBg.setStroke(dp(1), Color.rgb(247, 226, 188));
         note.setBackground(noteBg);
         root.addView(note, params(-1, -2, 0, 0, 0, 0));
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
+        scroll.setBackgroundColor(Color.rgb(243, 247, 252));
         scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
         setContentView(scroll);
     }
@@ -219,25 +322,73 @@ public class MainActivity extends Activity {
         edit.setInputType(inputType);
         edit.setTextColor(Color.rgb(28, 41, 59));
         edit.setHintTextColor(Color.rgb(130, 140, 153));
-        edit.setPadding(dp(14), 0, dp(14), 0);
+        edit.setPadding(dp(16), 0, dp(16), 0);
+        edit.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.WHITE);
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), Color.rgb(220, 226, 234));
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(dp(1), Color.rgb(215, 225, 237));
         edit.setBackground(bg);
         return edit;
     }
 
-    private Button makeButton(String text, int color) {
+    private Button makeIconButton(String text, int color, int iconRes) {
         Button button = new Button(this);
         button.setText(text);
-        button.setTextSize(16);
+        button.setTextSize(15);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(Color.WHITE);
         button.setAllCaps(false);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
-        button.setElevation(dp(5));
+        button.setGravity(Gravity.CENTER);
+        button.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        button.setPadding(dp(18), 0, dp(18), 0);
+
+        GradientDrawable shape = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{color, blend(color, Color.BLACK, 0.12f)});
+        shape.setCornerRadius(dp(17));
+        shape.setStroke(dp(1), blend(color, Color.WHITE, 0.20f));
+        android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), shape, null);
+        button.setBackground(ripple);
+        button.setElevation(dp(3));
+
+        android.graphics.drawable.Drawable icon = getDrawable(iconRes).mutate();
+        icon.setTint(Color.WHITE);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null);
+        button.setCompoundDrawablePadding(dp(11));
         return button;
+    }
+
+    private Button makeOutlinedIconButton(String text, int color, int iconRes) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextSize(13);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(color);
+        button.setAllCaps(false);
+        button.setGravity(Gravity.CENTER);
+        button.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        button.setPadding(dp(16), 0, dp(16), 0);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.rgb(255, 242, 242));
+        shape.setCornerRadius(dp(15));
+        shape.setStroke(dp(1), Color.rgb(239, 198, 198));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x22AE393E), shape, null));
+        android.graphics.drawable.Drawable icon = getDrawable(iconRes).mutate();
+        icon.setTint(color);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null);
+        button.setCompoundDrawablePadding(dp(9));
+        return button;
+    }
+
+    private int blend(int base, int overlay, float amount) {
+        float inverse = 1f - amount;
+        int r = Math.round(Color.red(base) * inverse + Color.red(overlay) * amount);
+        int g = Math.round(Color.green(base) * inverse + Color.green(overlay) * amount);
+        int b = Math.round(Color.blue(base) * inverse + Color.blue(overlay) * amount);
+        return Color.rgb(r, g, b);
     }
 
     private void beginLogin() {
@@ -340,8 +491,12 @@ public class MainActivity extends Activity {
     }
 
     private void setButtonsEnabled(boolean enabled) {
-        wolButton.setEnabled(enabled);
-        wolButton.setAlpha(enabled ? 1f : 0.48f);
+        for (Button button : wolButtons) {
+            if (button != null) {
+                button.setEnabled(enabled);
+                button.setAlpha(enabled ? 1f : 0.48f);
+            }
+        }
         powerButton.setEnabled(enabled);
         powerButton.setAlpha(enabled ? 1f : 0.48f);
         connectButton.setEnabled(true);
@@ -385,6 +540,21 @@ public class MainActivity extends Activity {
                     startSyncService(RubikaSyncService.ACTION_LOGOUT, null, null, null, null);
                 })
                 .show();
+    }
+
+    private void sendWolCommand(int index) {
+        if (index < 0 || index >= macInputs.length) return;
+        if (!connected) {
+            status.setText("اتصال زنده روبیکا برقرار نیست.");
+            return;
+        }
+        String mac = macInputs[index].getText().toString().trim().toUpperCase(java.util.Locale.US);
+        if (!mac.matches("(?i)^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$")) {
+            status.setText("آدرس MAC کامپیوتر " + (index + 1) + " را به شکل AA:BB:CC:DD:EE:FF وارد کن.");
+            macInputs[index].requestFocus();
+            return;
+        }
+        sendCommand("WOL" + (index + 1) + "-" + mac);
     }
 
     private void sendCommand(String command) {

@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="کنترل لپ‌تاپ"
+        android:label="روشن کردن شبکه‌های کامپیوتری"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <activity

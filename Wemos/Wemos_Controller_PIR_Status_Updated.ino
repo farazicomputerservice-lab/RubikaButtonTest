@@ -5,6 +5,8 @@
 #include <WiFiUdp.h>
 #include <ArduinoJson.h>
 #include <Servo.h>
+#include <ctype.h>
+#include <stdlib.h>
 
 // =====================================
 // WIFI SETTINGS
@@ -261,64 +263,78 @@ void pressLaptopPowerButton() {
 }
 
 // =====================================
-// WAKE ON LAN PACKET
+// WAKE ON LAN PACKET - MULTIPLE PCs
 // =====================================
 
-void sendWakePacket() {
+bool parseMacAddress(String rawMac, byte outputMac[6]) {
+  rawMac.trim();
+  rawMac.replace(":", "");
+  rawMac.replace("-", "");
+  rawMac.replace(".", "");
+  if (rawMac.length() != 12) return false;
 
+  for (int i = 0; i < 6; i++) {
+    char high = rawMac[i * 2];
+    char low = rawMac[i * 2 + 1];
+    if (!isxdigit((unsigned char)high) || !isxdigit((unsigned char)low)) {
+      return false;
+    }
+    char pair[3] = { high, low, '\0' };
+    outputMac[i] = (byte)strtoul(pair, nullptr, 16);
+  }
+  return true;
+}
+
+void sendWakePacketForMac(const byte targetMac[6], const String& deviceName) {
   if (WiFi.status() != WL_CONNECTED) {
-
     Serial.println("WiFi unavailable!");
-
-    sendRubikaText(
-      "خطا: اتصال WiFi برقرار نیست."
-    );
-
+    sendRubikaText("خطا: اتصال WiFi برقرار نیست.");
     return;
   }
 
   IPAddress localIP = WiFi.localIP();
   IPAddress subnet = WiFi.subnetMask();
-
   IPAddress broadcastIP;
-
   for (int i = 0; i < 4; i++) {
-    broadcastIP[i] =
-      localIP[i] | (255 - subnet[i]);
+    broadcastIP[i] = localIP[i] | (255 - subnet[i]);
   }
 
   byte packet[102];
-
-  // Six FF bytes
-  for (int i = 0; i < 6; i++) {
-    packet[i] = 0xFF;
-  }
-
-  // Repeat MAC 16 times
+  for (int i = 0; i < 6; i++) packet[i] = 0xFF;
   for (int i = 0; i < 16; i++) {
     for (int j = 0; j < 6; j++) {
-      packet[6 + i * 6 + j] = pcMac[j];
+      packet[6 + i * 6 + j] = targetMac[j];
     }
   }
 
-  Serial.print("Broadcast IP: ");
+  Serial.print("Sending WOL to ");
+  Serial.print(deviceName);
+  Serial.print(" MAC: ");
+  for (int i = 0; i < 6; i++) {
+    if (i) Serial.print(":");
+    if (targetMac[i] < 16) Serial.print("0");
+    Serial.print(targetMac[i], HEX);
+  }
+  Serial.print(" Broadcast IP: ");
   Serial.println(broadcastIP);
 
-  // Send three packets
   for (int i = 0; i < 3; i++) {
-
     udp.beginPacket(broadcastIP, 9);
     udp.write(packet, sizeof(packet));
     udp.endPacket();
-
     delay(100);
   }
 
   Serial.println("WOL packet sent!");
+  String message = "فرمان Wake-on-LAN برای ";
+  message += deviceName;
+  message += " ارسال شد.";
+  sendRubikaText(message);
+}
 
-  sendRubikaText(
-    "فرمان Wake-on-LAN ارسال شد."
-  );
+// Backward-compatible default WOL command: Lenovo laptop MAC.
+void sendWakePacket() {
+  sendWakePacketForMac(pcMac, "لپ‌تاپ Lenovo");
 }
 
 // =====================================
@@ -367,7 +383,26 @@ void processRubikaCommand(
     return;
   }
 
-  // WOL COMMAND
+  // Multi-computer WOL command format: WOL1-MAC, WOL2-MAC or WOL3-MAC.
+  if (command.startsWith("WOL1-") || command.startsWith("WOL2-") || command.startsWith("WOL3-")) {
+    int separator = command.indexOf('-');
+    String macText = command.substring(separator + 1);
+    byte targetMac[6];
+    if (!parseMacAddress(macText, targetMac)) {
+      sendRubikaText("خطا: فرمت MAC نامعتبر است. نمونه: AA:BB:CC:DD:EE:FF");
+      return;
+    }
+
+    String deviceName = "کامپیوتر";
+    if (command.startsWith("WOL1-")) deviceName = "لپ‌تاپ Lenovo";
+    else if (command.startsWith("WOL2-")) deviceName = "کامپیوتر دوم";
+    else if (command.startsWith("WOL3-")) deviceName = "کامپیوتر سوم";
+
+    sendWakePacketForMac(targetMac, deviceName);
+    return;
+  }
+
+  // Legacy WOL command uses the MAC configured in pcMac above.
   if (
     command == "WOL" ||
     command == "/WOL" ||
