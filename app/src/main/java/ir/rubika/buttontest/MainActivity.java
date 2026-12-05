@@ -21,6 +21,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
@@ -31,6 +32,7 @@ public class MainActivity extends Activity {
     private EditText targetInput;
     private TextView status;
     private Button connectButton;
+    private Button logoutButton;
     private Button wolButton;
     private Button powerButton;
     private LinearLayout motionCard;
@@ -59,6 +61,7 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         phoneInput.setText(prefs.getString("phone", ""));
         targetInput.setText(prefs.getString("target", ""));
+        logoutButton.setVisibility(prefs.getString("phone", "").isEmpty() ? View.GONE : View.VISIBLE);
         restoreMotionState();
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -135,7 +138,12 @@ public class MainActivity extends Activity {
 
         connectButton = makeButton("ورود اولیه / اتصال زنده روبیکا", Color.rgb(67, 83, 112));
         connectButton.setOnClickListener(v -> beginLogin());
-        root.addView(connectButton, params(-1, dp(56), 0, 0, 0, dp(18)));
+        root.addView(connectButton, params(-1, dp(56), 0, 0, 0, dp(8)));
+
+        logoutButton = makeButton("خروج از حساب روبیکا", Color.rgb(166, 57, 57));
+        logoutButton.setVisibility(View.GONE);
+        logoutButton.setOnClickListener(v -> confirmLogout());
+        root.addView(logoutButton, params(-1, dp(44), 0, 0, 0, dp(14)));
 
         wolButton = makeButton("⚡   ارسال فرمان WOL", Color.rgb(23, 74, 126));
         wolButton.setEnabled(false);
@@ -196,7 +204,11 @@ public class MainActivity extends Activity {
         noteBg.setCornerRadius(dp(14));
         note.setBackground(noteBg);
         root.addView(note, params(-1, -2, 0, 0, 0, 0));
-        setContentView(root);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
+        setContentView(scroll);
     }
 
     private EditText makeInput(String hint, int inputType) {
@@ -261,7 +273,19 @@ public class MainActivity extends Activity {
     }
 
     private void handleServiceEvent(String event) {
-        if (event.startsWith("PROMPT|")) {
+        if ("LOGOUT_OK".equals(event)) {
+            connected = false;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().apply();
+            phoneInput.setText("");
+            targetInput.setText("");
+            logoutButton.setVisibility(View.GONE);
+            connectButton.setText("ورود اولیه / اتصال زنده روبیکا");
+            setButtonsEnabled(false);
+            setMotionWaiting("برای شروع پایش، دوباره به حساب روبیکا متصل شو.");
+            status.setText("از حساب روبیکا خارج شدی؛ نشست ذخیره‌شده پاک شد.");
+        } else if (event.startsWith("LOGOUT_WARNING|")) {
+            status.setText(event.substring("LOGOUT_WARNING|".length()));
+        } else if (event.startsWith("PROMPT|")) {
             showVerificationPrompt(event.substring("PROMPT|".length()));
         } else if ("SESSION_RESTORE".equals(event)) {
             status.setText("نشست قبلی پیدا شد؛ در حال اتصال مجدد بدون کد ورود...");
@@ -272,6 +296,7 @@ public class MainActivity extends Activity {
         } else if ("LOGIN_OK".equals(event)) {
             connected = true;
             connectButton.setText("اتصال زنده روبیکا فعال است");
+            logoutButton.setVisibility(View.VISIBLE);
             setButtonsEnabled(true);
             status.setText("حساب متصل است؛ سرویس پایش پس‌زمینه فعال می‌شود.");
         } else if (event.startsWith("SESSION_SAVED|")) {
@@ -285,8 +310,12 @@ public class MainActivity extends Activity {
             status.setText("پیام PIR از روبیکا دریافت شد، اما منبع آن نیاز به بررسی دارد.");
         } else if ("MOTION_ON".equals(event)) {
             setMotionState(true);
+            restoreMotionState();
+            status.setText("هشدار جدید حرکت از روبیکا دریافت شد.");
         } else if ("MOTION_OFF".equals(event)) {
             setMotionState(false);
+            restoreMotionState();
+            status.setText("پیام پایان حرکت از روبیکا دریافت شد.");
         } else if ("MOTION_WAIT".equals(event)) {
             setMotionWaiting("سنسور PIR در حال آماده‌سازی است.");
         } else if (event.startsWith("MOTION_ERROR|")) {
@@ -302,6 +331,7 @@ public class MainActivity extends Activity {
         } else if (event.startsWith("LOGIN_ERROR|")) {
             connected = false;
             connectButton.setText("تلاش دوباره برای اتصال");
+            logoutButton.setVisibility(getSharedPreferences(PREFS, MODE_PRIVATE).getString("phone", "").isEmpty() ? View.GONE : View.VISIBLE);
             setButtonsEnabled(false);
             status.setText("خطای ورود: " + event.substring("LOGIN_ERROR|".length()));
             setMotionWaiting("برای فعال‌شدن پایش، حساب روبیکا را متصل کن.");
@@ -343,6 +373,19 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void confirmLogout() {
+        new AlertDialog.Builder(this)
+                .setTitle("خروج از حساب روبیکا")
+                .setMessage("با خروج، نشست ذخیره‌شده روبیکا از این گوشی پاک می‌شود و برای اتصال بعدی باید دوباره کد ورود را دریافت کنی. ادامه می‌دهی؟")
+                .setNegativeButton("انصراف", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("خروج از حساب", (dialog, which) -> {
+                    status.setText("در حال خروج امن از حساب روبیکا...");
+                    setButtonsEnabled(false);
+                    startSyncService(RubikaSyncService.ACTION_LOGOUT, null, null, null, null);
+                })
+                .show();
+    }
+
     private void sendCommand(String command) {
         if (!connected) {
             status.setText("اتصال زنده روبیکا برقرار نیست.");
@@ -355,10 +398,19 @@ public class MainActivity extends Activity {
 
     private void restoreMotionState() {
         if (motionTitle == null) return;
-        String state = getSharedPreferences(PREFS, MODE_PRIVATE).getString("motion_state", "UNKNOWN");
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String state = prefs.getString("motion_state", "UNKNOWN");
         if ("ON".equals(state)) setMotionState(true);
         else if ("OFF".equals(state)) setMotionState(false);
         else setMotionWaiting("در انتظار وضعیت سنسور از اتصال زنده روبیکا...");
+        String lastText = prefs.getString("motion_last_text", "");
+        long lastAt = prefs.getLong("motion_last_at", 0L);
+        if (!lastText.isEmpty()) {
+            String time = lastAt > 0
+                    ? new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(new java.util.Date(lastAt))
+                    : "";
+            motionDetail.setText(time.isEmpty() ? lastText : lastText + "  •  " + time);
+        }
     }
 
     private void setMotionWaiting(String detail) {

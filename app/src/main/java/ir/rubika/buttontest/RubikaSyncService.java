@@ -27,6 +27,7 @@ public class RubikaSyncService extends Service {
     public static final String ACTION_CONNECT = "ir.rubika.buttontest.CONNECT";
     public static final String ACTION_SUBMIT_CODE = "ir.rubika.buttontest.SUBMIT_CODE";
     public static final String ACTION_SEND_COMMAND = "ir.rubika.buttontest.SEND_COMMAND";
+    public static final String ACTION_LOGOUT = "ir.rubika.buttontest.LOGOUT";
     public static final String EXTRA_EVENT = "event";
     public static final String EXTRA_PHONE = "phone";
     public static final String EXTRA_TARGET = "target";
@@ -87,6 +88,9 @@ public class RubikaSyncService extends Service {
         } else if (ACTION_SEND_COMMAND.equals(action)) {
             String command = intent.getStringExtra(EXTRA_COMMAND);
             sendCommand(command == null ? "" : command);
+        } else if (ACTION_LOGOUT.equals(action)) {
+            performLogout();
+            return START_NOT_STICKY;
         }
         return START_STICKY;
     }
@@ -205,6 +209,40 @@ public class RubikaSyncService extends Service {
         });
     }
 
+    private void performLogout() {
+        connected = false;
+        loginStarted = false;
+        monitorStarted = false;
+
+        if (bridge != null) {
+            try { bridge.close(); } catch (Throwable ignored) { }
+        }
+
+        File session = new File(getFilesDir(), "rubika-user-session.bin");
+        deleteIfExists(session);
+        deleteIfExists(new File(session.getAbsolutePath() + ".tmp"));
+        deleteIfExists(new File(session.getAbsolutePath() + ".bak"));
+
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().commit();
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.cancel(MOTION_NOTIFICATION_ID);
+            manager.cancel(NOTIFICATION_ID);
+        }
+
+        emit("LOGOUT_OK");
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
+        else stopForeground(true);
+        foregroundStarted = false;
+        stopSelf();
+    }
+
+    private void deleteIfExists(File file) {
+        if (file.exists() && !file.delete()) {
+            emit("LOGOUT_WARNING|پاک‌کردن یکی از فایل‌های نشست کامل نشد: " + file.getName());
+        }
+    }
+
     private void sendCommand(String command) {
         if (!connected) {
             emit("COMMAND_RESULT|" + command + "|اتصال زنده روبیکا برقرار نیست.");
@@ -217,7 +255,19 @@ public class RubikaSyncService extends Service {
     }
 
     private void saveMotionState(String state) {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("motion_state", state).apply();
+        String message;
+        if ("ON".equals(state)) {
+            message = "هشدار: سنسور PIR حرکت را تشخیص داد.";
+        } else if ("OFF".equals(state)) {
+            message = "وضعیت: سنسور PIR پایان حرکت را گزارش کرد.";
+        } else {
+            message = "سنسور PIR در حال آماده‌سازی است.";
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("motion_state", state)
+                .putString("motion_last_text", message)
+                .putLong("motion_last_at", System.currentTimeMillis())
+                .apply();
     }
 
     private void emit(String event) {

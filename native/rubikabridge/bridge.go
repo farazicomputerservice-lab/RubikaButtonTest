@@ -11,6 +11,7 @@ import (
 
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account/listeners"
+	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account/matchers"
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/events"
 )
 
@@ -277,35 +278,53 @@ func (c *Client) StartMotionMonitor(target string) string {
 			return nil
 		}
 
+		// Read text from the supported message accessors. The JSON fallback
+		// handles bot-originated message updates wrapped by the server.
 		messageText := strings.TrimSpace(event.Text())
 		if messageText == "" {
 			if message := event.Message(); message != nil {
 				messageText = strings.TrimSpace(message.Text())
+				if messageText == "" {
+					messageText = strings.TrimSpace(message.Str("text", "message_text"))
+				}
 			}
 		}
-		if !strings.HasPrefix(messageText, "PIR|") {
+		if messageText == "" {
+			messageText = event.Str("text", "message_text")
+		}
+		if messageText == "" {
+			messageText = event.JSON("")
+		}
+
+		marker := ""
+		for _, candidate := range []string{"PIR|ON", "PIR|OFF", "PIR|WAIT"} {
+			if strings.Contains(messageText, candidate) {
+				marker = candidate
+				break
+			}
+		}
+		if marker == "" {
 			return nil
 		}
 
 		chatGUID := strings.TrimSpace(event.ObjectGUID())
 		authorGUID := strings.TrimSpace(event.AuthorGUID())
 		if chatGUID != guid && authorGUID != guid {
-			// Keep a useful diagnostic instead of silently discarding a PIR
-			// marker if Rubika reports a different private-chat GUID shape.
-			c.pushEvent("MOTION_DEBUG|پیام PIR رسید، اما شناسه گفت‌وگو/فرستنده با ربات تنظیم‌شده یکسان نبود.")
-			return nil
+			// Do not silently drop explicit PIR status updates when the server
+			// reports a different GUID shape for bot-authored private messages.
+			c.pushEvent("MOTION_DEBUG|پیام PIR دریافت شد؛ شناسه گفت‌وگو با شناسه ربات متفاوت بود، اما وضعیت ثبت شد.")
 		}
 
-		switch {
-		case strings.HasPrefix(messageText, "PIR|ON"):
+		switch marker {
+		case "PIR|ON":
 			c.pushEvent("MOTION_ON")
-		case strings.HasPrefix(messageText, "PIR|OFF"):
+		case "PIR|OFF":
 			c.pushEvent("MOTION_OFF")
-		case strings.HasPrefix(messageText, "PIR|WAIT"):
+		case "PIR|WAIT":
 			c.pushEvent("MOTION_WAIT")
 		}
 		return nil
-	}, listeners.Messages{})
+	}, listeners.NewMessages(matchers.NewIsText("MessageUpdates")))
 
 	c.mu.Lock()
 	if c.motionListening {
