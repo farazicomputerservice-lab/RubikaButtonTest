@@ -78,7 +78,7 @@ func (c *Client) BeginLogin(phone, sessionPath, passphrase string) {
 
 	acc, err := account.New(
 		account.WithPhoneNumber(phone),
-		account.WithSQLiteSessionPassphrase(sessionPath, passphrase),
+		account.WithFileSessionPassphrase(sessionPath, passphrase),
 		account.WithCodeProvider(func(ctx context.Context, hint string) (string, error) {
 			c.pushEvent("PROMPT|" + hint)
 			select {
