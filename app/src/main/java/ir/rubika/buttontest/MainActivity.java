@@ -16,6 +16,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -45,6 +46,12 @@ public class MainActivity extends Activity {
     private Button connectButton;
     private Button wolButton;
     private Button powerButton;
+    private LinearLayout motionCard;
+    private ImageView motionIcon;
+    private TextView motionTitle;
+    private TextView motionDetail;
+    private boolean motionStateKnown = false;
+    private boolean motionDetected = false;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile boolean eventPumpRunning = true;
     private volatile boolean connected = false;
@@ -65,6 +72,8 @@ public class MainActivity extends Activity {
         phoneInput.setText(savedPhone);
         targetInput.setText(savedTarget);
         if (!savedPhone.isEmpty() && !savedTarget.isEmpty()) {
+            status.setText("در حال بازیابی نشست رمزنگاری‌شده روبیکا...");
+            setMotionWaiting("در انتظار اتصال حساب روبیکا و سنسور Wemos");
             phoneInput.postDelayed(this::beginLogin, 500);
         }
     }
@@ -96,7 +105,7 @@ public class MainActivity extends Activity {
         targetInput = makeInput("شناسه ربات با b0... یا نام‌کاربری @bot", InputType.TYPE_CLASS_TEXT);
         root.addView(targetInput, params(-1, dp(54), 0, 0, 0, dp(12)));
 
-        connectButton = makeButton("ورود / اتصال به حساب روبیکا", Color.rgb(67, 83, 112));
+        connectButton = makeButton("ورود اولیه / اتصال به حساب روبیکا", Color.rgb(67, 83, 112));
         connectButton.setOnClickListener(v -> beginLogin());
         root.addView(connectButton, params(-1, dp(56), 0, 0, 0, dp(18)));
 
@@ -110,7 +119,46 @@ public class MainActivity extends Activity {
         powerButton.setEnabled(false);
         powerButton.setAlpha(0.48f);
         powerButton.setOnClickListener(v -> sendCommand("POWER"));
-        root.addView(powerButton, params(-1, dp(64), 0, 0, 0, dp(18)));
+        root.addView(powerButton, params(-1, dp(64), 0, 0, 0, dp(14)));
+
+        motionCard = new LinearLayout(this);
+        motionCard.setOrientation(LinearLayout.HORIZONTAL);
+        motionCard.setGravity(Gravity.CENTER_VERTICAL);
+        motionCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        motionCard.setPadding(dp(15), dp(12), dp(15), dp(12));
+        GradientDrawable motionBackground = new GradientDrawable();
+        motionBackground.setColor(Color.rgb(238, 242, 247));
+        motionBackground.setCornerRadius(dp(14));
+        motionBackground.setStroke(dp(1), Color.rgb(220, 226, 234));
+        motionCard.setBackground(motionBackground);
+
+        motionIcon = new ImageView(this);
+        motionIcon.setImageResource(R.drawable.ic_motion);
+        motionIcon.setColorFilter(Color.rgb(120, 132, 148));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(54), dp(54));
+        iconParams.setMargins(0, 0, 0, 0);
+        motionCard.addView(motionIcon, iconParams);
+
+        LinearLayout motionTexts = new LinearLayout(this);
+        motionTexts.setOrientation(LinearLayout.VERTICAL);
+        motionTexts.setGravity(Gravity.CENTER_VERTICAL);
+        motionTexts.setPadding(dp(12), 0, dp(8), 0);
+
+        motionTitle = new TextView(this);
+        motionTitle.setText("تشخیص حرکت (PIR)");
+        motionTitle.setTextColor(Color.rgb(35, 49, 68));
+        motionTitle.setTextSize(16);
+        motionTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        motionTexts.addView(motionTitle, params(-1, -2, 0, 0, 0, dp(4)));
+
+        motionDetail = new TextView(this);
+        motionDetail.setText("در انتظار اتصال به سنسور Wemos");
+        motionDetail.setTextColor(Color.rgb(105, 116, 132));
+        motionDetail.setTextSize(12);
+        motionTexts.addView(motionDetail, params(-1, -2, 0, 0, 0, 0));
+
+        motionCard.addView(motionTexts, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(motionCard, params(-1, dp(88), 0, 0, 0, dp(16)));
 
         status = new TextView(this);
         status.setText("برای شروع، شماره روبیکا و شناسه یا نام‌کاربری ربات را وارد کن.");
@@ -121,7 +169,7 @@ public class MainActivity extends Activity {
         root.addView(status, params(-1, -2, 0, 0, 0, dp(14)));
 
         TextView note = new TextView(this);
-        note.setText("ورود فقط یک‌بار با کد تأیید روبیکا انجام می‌شود. نشست در فضای خصوصی برنامه و با کلید Android Keystore نگه‌داری می‌شود. پس از اتصال، دکمه‌ها پیام را مستقیم از حساب کاربری شما می‌فرستند؛ برنامه روبیکا باز نمی‌شود. این اتصال از کتابخانه غیررسمی حساب کاربری استفاده می‌کند.");
+        note.setText("ورود اولیه با کد تأیید روبیکا انجام می‌شود؛ با بستن و بازکردن عادی برنامه، نشست رمزنگاری‌شده به‌طور خودکار بازیابی می‌شود. پاک‌کردن داده‌ها یا حذف برنامه می‌تواند ورود دوباره را لازم کند. وضعیت PIR از Wemos دریافت می‌شود. دکمه‌ها پیام را مستقیم از حساب شما می‌فرستند؛ برنامه روبیکا باز نمی‌شود. این اتصال از کتابخانه غیررسمی استفاده می‌کند.");
         note.setTextColor(Color.rgb(105, 74, 28));
         note.setTextSize(12);
         note.setPadding(dp(14), dp(13), dp(14), dp(13));
@@ -175,13 +223,23 @@ public class MainActivity extends Activity {
             status.setText("شماره را با کد کشور وارد کن؛ برای ایران با +98 شروع شود.");
             return;
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+        boolean saved = getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString("phone", phone)
                 .putString("target", target)
-                .apply();
+                .commit();
+        if (!saved) {
+            status.setText("ذخیره تنظیمات ورود در حافظه گوشی ناموفق بود.");
+            return;
+        }
         try {
             String passphrase = getSessionPassphrase();
             String sessionPath = new File(getFilesDir(), "rubika-user-session.db").getAbsolutePath();
+            // ParsRubika FileStore appends ".bin" unless the path already ends with it.
+            boolean hasSessionFile = new File(sessionPath).exists()
+                    || new File(sessionPath + ".bin").exists();
+            status.setText(hasSessionFile
+                    ? "نشست قبلی پیدا شد؛ در حال بازیابی خودکار حساب..."
+                    : "ورود اولیه روبیکا؛ پس از تأیید، نشست ذخیره می‌شود.");
             loginStarted = true;
             connectButton.setEnabled(false);
             status.setText("در حال اتصال امن به حساب روبیکا...");
@@ -198,21 +256,46 @@ public class MainActivity extends Activity {
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
         SecretKey key = (SecretKey) keyStore.getKey(KEY_ALIAS, null);
+        String saved = prefs.getString(KEY_PASSPHRASE, null);
+
+        // If the Keystore key is missing, any previously encrypted session
+        // is unrecoverable. Remove both possible FileStore filenames before
+        // creating a new key; this avoids repeatedly trying a stale ciphertext.
+        File oldSession = new File(getFilesDir(), "rubika-user-session.db");
+        File oldSessionWithSuffix = new File(getFilesDir(), "rubika-user-session.db.bin");
+        boolean hasOldSession = oldSession.exists() || oldSessionWithSuffix.exists();
+        if (key == null && (saved != null || hasOldSession)) {
+            if (oldSession.exists() && !oldSession.delete()) {
+                throw new IllegalStateException("فایل نشست قدیمی قابل پاک‌سازی نیست.");
+            }
+            if (oldSessionWithSuffix.exists() && !oldSessionWithSuffix.delete()) {
+                throw new IllegalStateException("فایل نشست رمزنگاری‌شده قدیمی قابل پاک‌سازی نیست.");
+            }
+            if (!prefs.edit().remove(KEY_PASSPHRASE).commit()) {
+                throw new IllegalStateException("پاک‌سازی کلید نشست ناموفق بود.");
+            }
+            saved = null;
+        }
+
         if (key == null) {
-            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            KeyGenerator generator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
             KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(KEY_ALIAS,
                     KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
+                    .setUserAuthenticationRequired(false)
                     .build();
             generator.init(spec);
             key = generator.generateKey();
         }
 
-        String saved = prefs.getString(KEY_PASSPHRASE, null);
         if (saved != null) {
             byte[] packed = Base64.decode(saved, Base64.NO_WRAP);
+            if (packed.length < 29) {
+                throw new IllegalStateException("اطلاعات کلید نشست ناقص است؛ داده‌های برنامه را پاک و دوباره وارد شو.");
+            }
             byte[] iv = new byte[12];
             byte[] encrypted = new byte[packed.length - iv.length];
             System.arraycopy(packed, 0, iv, 0, iv.length);
@@ -231,8 +314,61 @@ public class MainActivity extends Activity {
         byte[] packed = new byte[iv.length + encrypted.length];
         System.arraycopy(iv, 0, packed, 0, iv.length);
         System.arraycopy(encrypted, 0, packed, iv.length, encrypted.length);
-        prefs.edit().putString(KEY_PASSPHRASE, Base64.encodeToString(packed, Base64.NO_WRAP)).apply();
+        boolean stored = prefs.edit()
+                .putString(KEY_PASSPHRASE, Base64.encodeToString(packed, Base64.NO_WRAP))
+                .commit();
+        if (!stored) {
+            throw new IllegalStateException("ذخیره کلید نشست در حافظه گوشی ناموفق بود.");
+        }
         return Base64.encodeToString(randomSecret, Base64.NO_WRAP);
+    }
+
+    private void setMotionWaiting(String detail) {
+        if (motionTitle == null || motionDetail == null || motionIcon == null || motionCard == null) return;
+        motionStateKnown = false;
+        motionTitle.setText("تشخیص حرکت (PIR)");
+        motionDetail.setText(detail);
+        motionIcon.setColorFilter(Color.rgb(120, 132, 148));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(238, 242, 247));
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), Color.rgb(220, 226, 234));
+        motionCard.setBackground(bg);
+    }
+
+    private void setMotionState(boolean detected) {
+        motionStateKnown = true;
+        motionDetected = detected;
+        motionTitle.setText(detected ? "حرکت تشخیص داده شد" : "محیط آرام است");
+        motionDetail.setText(detected
+                ? "هشدار از سنسور PIR روی Wemos دریافت شد."
+                : "سنسور PIR فعال است؛ حرکتی گزارش نمی‌شود.");
+        int accent = detected ? Color.rgb(204, 64, 55) : Color.rgb(35, 137, 98);
+        motionIcon.setColorFilter(accent);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(detected ? Color.rgb(255, 235, 232) : Color.rgb(231, 246, 239));
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), detected ? Color.rgb(242, 196, 190) : Color.rgb(190, 225, 207));
+        motionCard.setBackground(bg);
+    }
+
+    private void startMotionMonitorAfterLogin() {
+        String target = targetInput.getText().toString().trim();
+        setMotionWaiting("در حال فعال‌سازی پایش پیام‌های PIR از Wemos...");
+        executor.execute(() -> {
+            String error = bridge.startMotionMonitor(target);
+            runOnUiThread(() -> {
+                if (error == null || error.isEmpty()) {
+                    if (!motionStateKnown) {
+                        setMotionWaiting("پایش فعال است؛ در انتظار وضعیت سنسور Wemos...");
+                    }
+                    status.setText("حساب روبیکا متصل شد؛ بازیابی نشست و پایش سنسور فعال است.");
+                } else {
+                    setMotionWaiting("اتصال به سنسور برقرار نشد: " + error);
+                    status.setText("حساب روبیکا متصل است، اما پایش PIR فعال نشد.");
+                }
+            });
+        });
     }
 
     private void startEventPump() {
@@ -256,8 +392,12 @@ public class MainActivity extends Activity {
     private void handleBridgeEvent(String event) {
         if (event.startsWith("PROMPT|")) {
             showVerificationPrompt(event.substring("PROMPT|".length()));
+        } else if ("SESSION_RESTORE".equals(event)) {
+            status.setText("نشست رمزنگاری‌شده قبلی پیدا شد؛ بدون درخواست کد بازیابی می‌شود...");
+        } else if ("SESSION_FIRST_LOGIN".equals(event)) {
+            status.setText("ورود اولیه است؛ پس از تأیید، نشست برای دفعات بعد ذخیره می‌شود.");
         } else if ("LOGIN_WORKING".equals(event)) {
-            status.setText("درخواست ورود ارسال شد؛ در انتظار تأیید روبیکا...");
+            status.setText("در حال اتصال به حساب روبیکا...");
         } else if ("LOGIN_OK".equals(event)) {
             connected = true;
             loginStarted = false;
@@ -267,7 +407,16 @@ public class MainActivity extends Activity {
             wolButton.setAlpha(1f);
             powerButton.setEnabled(true);
             powerButton.setAlpha(1f);
-            status.setText("اتصال موفق است. فرمان‌ها از حساب شخصی شما ارسال می‌شوند.");
+            status.setText("اتصال موفق است. نشست برای اجراهای بعدی ذخیره شد.");
+            startMotionMonitorAfterLogin();
+        } else if ("MOTION_ON".equals(event)) {
+            setMotionState(true);
+        } else if ("MOTION_OFF".equals(event)) {
+            setMotionState(false);
+        } else if ("MOTION_WAIT".equals(event)) {
+            setMotionWaiting("سنسور PIR در حال آماده‌سازی است؛ پس از پایان راه‌اندازی وضعیت نمایش داده می‌شود.");
+        } else if (event.startsWith("MOTION_ERROR|")) {
+            motionDetail.setText("پایش سنسور: " + event.substring("MOTION_ERROR|".length()));
         } else if (event.startsWith("LOGIN_ERROR|")) {
             connected = false;
             loginStarted = false;
@@ -278,6 +427,7 @@ public class MainActivity extends Activity {
             powerButton.setEnabled(false);
             powerButton.setAlpha(0.48f);
             status.setText("خطای ورود: " + event.substring("LOGIN_ERROR|".length()));
+            setMotionWaiting("برای پایش سنسور ابتدا حساب روبیکا را متصل کن.");
         }
     }
 
