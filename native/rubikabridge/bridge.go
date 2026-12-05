@@ -146,23 +146,38 @@ func extractBotGUID(raw string) string {
 }
 
 func (c *Client) resolveBotGUID(ctx context.Context, acc *account.Account, target string) (string, error) {
-	target = strings.TrimSpace(target)
-	if strings.HasPrefix(target, "b0") {
-		return target, nil
-	}
-	target = strings.TrimPrefix(target, "@")
-	if target == "" {
-		return "", fmt.Errorf("شناسه یا نام‌کاربری ربات را وارد کن")
-	}
-	event, err := acc.GetObjectByUsername(ctx, target)
-	if err != nil {
-		return "", fmt.Errorf("پیدا کردن ربات ناموفق بود: %w", err)
-	}
-	guid := extractBotGUID(event.JSON(""))
-	if guid == "" {
-		return "", fmt.Errorf("GUID ربات از پاسخ روبیکا پیدا نشد؛ شناسه‌ای با پیشوند b0 وارد کن")
-	}
-	return guid, nil
+    target = strings.TrimSpace(target)
+
+    if strings.HasPrefix(target, "b0") {
+        return target, nil
+    }
+
+    target = strings.TrimPrefix(target, "@")
+    if target == "" {
+        return "", fmt.Errorf("نام کاربری ربات وارد نشده است")
+    }
+
+    event, usernameErr := acc.GetObjectByUsername(ctx, target)
+    if usernameErr == nil && event != nil {
+        guid := extractBotGUID(event.JSON(""))
+        if guid != "" {
+            return guid, nil
+        }
+    }
+
+    searchEvent, searchErr := acc.SearchGlobalChats(ctx, target)
+    if searchErr == nil && searchEvent != nil {
+        guid := extractBotGUID(searchEvent.JSON(""))
+        if guid != "" {
+            return guid, nil
+        }
+    }
+
+    if usernameErr != nil && searchErr != nil {
+        return "", fmt.Errorf("جستجوی نام کاربری ناموفق بود: %v؛ جستجوی سراسری هم ناموفق بود: %w", usernameErr, searchErr)
+    }
+
+    return "", fmt.Errorf("ربات با نام کاربری %s پیدا نشد؛ لطفاً نام کاربری یا GUID را بررسی کن", target)
 }
 
 // SendMessage sends a message to a bot through the signed-in user's account.
