@@ -40,7 +40,9 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: Resolve Go dependencies
-        run: go mod tidy
+        run: |
+          go get -tool golang.org/x/mobile/cmd/gobind
+          go mod tidy
 
       - name: Install Go mobile tools
         run: |
@@ -74,4 +76,5 @@ jobs:
           name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
 
