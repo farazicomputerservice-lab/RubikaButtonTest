@@ -56,7 +56,7 @@ jobs:
         run: |
           mkdir -p app/libs
           gomobile bind \
-            -target=android/arm64,android/arm,android/amd64 \
+            -target=android/arm64,android/amd64 \
             -androidapi 24 \
             -javapkg=ir.rubika.nativebridge \
             -o app/libs/rubikabridge.aar \
@@ -76,5 +76,6 @@ jobs:
           name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
 
 
