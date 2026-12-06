@@ -9,20 +9,37 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include "WemosLocalConfig.h"
 
 // =====================================
 // WIFI SETTINGS
 // =====================================
 
-const char* WIFI_SSID = "YOUR_WIFI_SSID";
-const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
+const char* WIFI_SSID = WEMOS_WIFI_SSID;
+const char* WIFI_PASS = WEMOS_WIFI_PASSWORD;
 
 // =====================================
 // RUBIKA SETTINGS
 // =====================================
 
-const char* BOT_TOKEN = "PASTE_NEW_RUBIKA_BOT_TOKEN_HERE";
-const char* CHAT_ID = "PASTE_RUBIKA_CHAT_ID_HERE";
+const char* BOT_TOKEN = WEMOS_RUBIKA_BOT_TOKEN;
+const char* CHAT_ID = WEMOS_RUBIKA_CHAT_ID;
+
+// The same random Base64 key is entered into WindowsAgent on all three PCs.
+const char* PC_COMMAND_KEY = WEMOS_PC_AGENT_SHARED_KEY;
+const uint16_t PC_AGENT_PORT = 8765;
+
+const IPAddress PC_AGENT_IPS[] = {
+  IPAddress(192, 168, 1, 102), // LAPTOP_LENOVO
+  IPAddress(192, 168, 1, 109), // LENOVO_PC
+  IPAddress(192, 168, 1, 103)  // HP_PC
+};
+const char* PC_AGENT_IDS[] = {
+  "LAPTOP_LENOVO", "LENOVO_PC", "HP_PC"
+};
+const char* PC_AGENT_LABELS[] = {
+  "لپ‌تاپ LENOVO", "کامپیوتر LENOVO", "کامپیوتر HP"
+};
 
 // =====================================
 // PIR SENSOR
@@ -655,6 +672,92 @@ void sendWakePacket() {
 }
 
 // =====================================
+// AUTHENTICATED WINDOWS SHUTDOWN AGENT
+// =====================================
+
+bool sendWindowsPowerRequest(uint8_t deviceIndex, bool cancelShutdown) {
+  if (deviceIndex >= 3) return false;
+
+  if (WiFi.status() != WL_CONNECTED) {
+    sendRubikaText(String("PC_POWER|") + PC_AGENT_IDS[deviceIndex] + "|ERROR|WiFi_DISCONNECTED\nاتصال Wi-Fi برقرار نیست.");
+    return false;
+  }
+
+  String key = String(PC_COMMAND_KEY);
+  if (key.length() < 40 || key == "PASTE_SAME_BASE64_KEY_HERE") {
+    sendRubikaText(String("PC_POWER|") + PC_AGENT_IDS[deviceIndex] + "|ERROR|KEY_NOT_CONFIGURED\nکلید امنیتی سرویس ویندوز در فریمور تنظیم نشده است.");
+    return false;
+  }
+
+  WiFiClient client;
+  HTTPClient http;
+  http.setTimeout(5000);
+  String url = "http://";
+  url += PC_AGENT_IPS[deviceIndex].toString();
+  url += ":";
+  url += String(PC_AGENT_PORT);
+  url += cancelShutdown ? "/api/cancel" : "/api/shutdown";
+
+  if (!http.begin(client, url)) {
+    sendRubikaText(String("PC_POWER|") + PC_AGENT_IDS[deviceIndex] + "|ERROR|HTTP_BEGIN_FAILED\nارتباط با سرویس ویندوز برقرار نشد.");
+    return false;
+  }
+
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-PC-Command-Key", key);
+
+  StaticJsonDocument<192> doc;
+  doc["deviceId"] = PC_AGENT_IDS[deviceIndex];
+  if (!cancelShutdown) doc["delaySeconds"] = 30;
+  String payload;
+  serializeJson(doc, payload);
+
+  int httpCode = http.POST(payload);
+  String response = http.getString();
+  http.end();
+
+  String marker = "PC_POWER|";
+  marker += PC_AGENT_IDS[deviceIndex];
+  marker += "|";
+
+  if (!cancelShutdown && httpCode >= 200 && httpCode < 300) {
+    marker += "SHUTDOWN_SCHEDULED|accepted_";
+    marker += String(millis());
+    marker += "\n";
+    marker += "فرمان خاموش شدن ";
+    marker += PC_AGENT_LABELS[deviceIndex];
+    marker += " پذیرفته شد؛ ویندوز ۳۰ ثانیه دیگر خاموش می‌شود.";
+    sendRubikaText(marker);
+    return true;
+  }
+
+  if (cancelShutdown && httpCode >= 200 && httpCode < 300) {
+    marker += "SHUTDOWN_CANCELLED|accepted_";
+    marker += String(millis());
+    marker += "\n";
+    marker += "فرمان خاموشی ";
+    marker += PC_AGENT_LABELS[deviceIndex];
+    marker += " لغو شد.";
+    sendRubikaText(marker);
+    return true;
+  }
+
+  String errorCode = httpCode > 0 ? String("HTTP_") + String(httpCode) : String("NETWORK_") + String(httpCode);
+  marker += "ERROR|";
+  marker += errorCode;
+  marker += "\n";
+  marker += cancelShutdown ? "لغو خاموشی " : "خاموش کردن ";
+  marker += PC_AGENT_LABELS[deviceIndex];
+  marker += " ناموفق بود. سرویس ویندوز، IP و کلید امنیتی را بررسی کن.";
+  if (response.length() > 0) {
+    marker += " پاسخ: ";
+    marker += response.substring(0, 100);
+  }
+  sendRubikaText(marker);
+  return false;
+}
+
+// =====================================
 // PROCESS RUBIKA MESSAGE
 // =====================================
 
@@ -685,6 +788,18 @@ void processRubikaCommand(
     reportAllComputerStates();
     return;
   }
+
+  // Shutdown/cancel commands are sent by the Android user-account session.
+  // SHUTDOWN1 = laptop, SHUTDOWN2 = Lenovo desktop, SHUTDOWN3 = HP.
+  // CANCEL1/2/3 abort a pending Windows shutdown countdown.
+  String simpleCommand = command;
+  if (simpleCommand.startsWith("/")) simpleCommand.remove(0, 1);
+  if (simpleCommand == "SHUTDOWN1") { sendWindowsPowerRequest(0, false); return; }
+  if (simpleCommand == "SHUTDOWN2") { sendWindowsPowerRequest(1, false); return; }
+  if (simpleCommand == "SHUTDOWN3") { sendWindowsPowerRequest(2, false); return; }
+  if (simpleCommand == "CANCEL1") { sendWindowsPowerRequest(0, true); return; }
+  if (simpleCommand == "CANCEL2") { sendWindowsPowerRequest(1, true); return; }
+  if (simpleCommand == "CANCEL3") { sendWindowsPowerRequest(2, true); return; }
 
   // SERVO COMMAND
   if (

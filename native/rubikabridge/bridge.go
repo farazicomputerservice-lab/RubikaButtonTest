@@ -29,12 +29,14 @@ type Client struct {
 	motionListening  bool
 	lastMotionMarker string
 	lastPCStates     map[string]string
+	lastPCPower      map[string]string
 	phone            string
 }
 
 var botGUIDPattern = regexp.MustCompile(`b0[A-Za-z0-9]{12,}`)
 var pirMarkerPattern = regexp.MustCompile(`(?i)PIR\s*\|\s*(ON|OFF|WAIT)`)
 var pcStatusPattern = regexp.MustCompile(`(?i)PCSTATE\s*\|\s*(LAPTOP_LENOVO|LENOVO_PC|HP_PC)\s*\|\s*(ONLINE|OFFLINE)`)
+var pcPowerPattern = regexp.MustCompile(`(?i)PC_POWER\s*\|\s*(LAPTOP_LENOVO|LENOVO_PC|HP_PC)\s*\|\s*(SHUTDOWN_SCHEDULED|SHUTDOWN_CANCELLED|ERROR)(?:\s*\|\s*([^\r\n]+))?`)
 
 // CreateClient creates a bridge instance.
 func CreateClient() *Client {
@@ -43,6 +45,7 @@ func CreateClient() *Client {
 		codes:        make(chan string, 2),
 		started:      make(map[string]bool),
 		lastPCStates: make(map[string]string),
+		lastPCPower:  make(map[string]string),
 	}
 }
 
@@ -312,6 +315,9 @@ func (c *Client) StartMotionMonitor(target string) string {
 		if !c.emitPCStatusMarkers(messageText) {
 			c.emitPCStatusMarkers(rawEvent)
 		}
+		if !c.emitPCPowerMarkers(messageText) {
+			c.emitPCPowerMarkers(rawEvent)
+		}
 		return nil
 	}, listeners.NewMessages(nil))
 
@@ -400,6 +406,43 @@ func (c *Client) emitPCStatusMarkers(raw string) bool {
 	return true
 }
 
+// emitPCPowerMarkers turns Wemos acknowledgements from Windows agents into UI events.
+// Repeated history reads are de-duplicated by device and last power action.
+func (c *Client) emitPCPowerMarkers(raw string) bool {
+	matches := pcPowerPattern.FindAllStringSubmatch(raw, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	seen := make(map[string]bool)
+	for _, match := range matches {
+		if len(match) < 3 {
+			continue
+		}
+		id := strings.ToUpper(match[1])
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		action := strings.ToUpper(match[2])
+		detail := ""
+		if len(match) >= 4 {
+			detail = strings.TrimSpace(match[3])
+		}
+		key := action + "|" + detail
+		c.mu.Lock()
+		previous := c.lastPCPower[id]
+		if c.lastPCPower == nil {
+			c.lastPCPower = make(map[string]string)
+		}
+		c.lastPCPower[id] = key
+		c.mu.Unlock()
+		if previous != key {
+			c.pushEvent("PC_POWER|" + id + "|" + action + "|" + detail)
+		}
+	}
+	return true
+}
+
 // pollMotionHistory reads the most recent messages from the bot conversation.
 // GetChatHistory returns newest-first, so the first PIR marker represents the
 // latest known sensor state. The WebSocket path remains active in parallel.
@@ -425,7 +468,8 @@ func (c *Client) pollMotionHistory(ctx context.Context, acc *account.Account, gu
 			raw := history.JSON("")
 			foundPIR := c.emitPIRMarker(raw)
 			foundPC := c.emitPCStatusMarkers(raw)
-			if !foundPIR && !foundPC && firstCheck {
+			foundPower := c.emitPCPowerMarkers(raw)
+			if !foundPIR && !foundPC && !foundPower && firstCheck {
 				c.pushEvent("MOTION_DEBUG|تاریخچه دریافت شد؛ هنوز نشانگر وضعیت PIR یا رایانه‌ها در پیام‌ها پیدا نشد.")
 			}
 		}

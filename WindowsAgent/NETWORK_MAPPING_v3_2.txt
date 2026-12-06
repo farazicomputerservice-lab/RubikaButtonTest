@@ -1,0 +1,30 @@
+NETWORK MAPPING — TP-Link TD-W8961N DHCP reservations (static)
+
+Laptop Lenovo (servo/POWER + shutdown via Windows Agent)
+Hostname: LENOVO-LAPTOP.local
+Reserved IP: 192.168.1.102
+MAC: 68:F7:28:15:F8:2D
+Windows Agent DeviceId: LAPTOP_LENOVO
+Power commands: POWER (servo), SHUTDOWN1, CANCEL1
+
+Desktop Lenovo (WOL + shutdown via Windows Agent)
+Hostname: FARAZIPCSERVICE
+Reserved IP: 192.168.1.109
+MAC: 6C:4B:90:24:AE:F2
+Windows Agent DeviceId: LENOVO_PC
+Power commands: WOL <MAC>, SHUTDOWN2, CANCEL2
+
+HP desktop (WOL2 + shutdown via Windows Agent)
+Hostname: HP3
+Reserved IP: 192.168.1.103
+MAC: 10:E7:C6:B8:EC:97
+Windows Agent DeviceId: HP_PC
+Power commands: WOL2 <MAC>, SHUTDOWN3, CANCEL3
+
+Future computer: not installed. WOL3 remains reserved and disabled in Android.
+
+Windows Agent:
+TCP port 8765, LAN-only, X-PC-Command-Key shared secret.
+Each PC must install WindowsAgent with its matching DeviceId.
+Shutdown uses a 30-second delay without force-closing applications.
+Do not publish this port to the Internet or configure router port forwarding.

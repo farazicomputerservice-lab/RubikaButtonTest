@@ -197,6 +197,10 @@ public class RubikaSyncService extends Service {
             }
             return;
         }
+        if (event.startsWith("PC_POWER|")) {
+            emit(event);
+            return;
+        }
         if (event.startsWith("MOTION_ON")) {
             if (!motionActive) {
                 motionActive = true;

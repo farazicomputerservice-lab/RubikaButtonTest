@@ -37,6 +37,10 @@ public class MainActivity extends Activity {
     private Button connectButton;
     private Button logoutButton;
     private final Button[] wolButtons = new Button[3];
+    private final Button[] shutdownButtons = new Button[3];
+    private final Button[] cancelShutdownButtons = new Button[3];
+    private Button laptopShutdownButton;
+    private Button laptopCancelShutdownButton;
     private final EditText[] macInputs = new EditText[3];
     private Button powerButton;
     private LinearLayout motionCard;
@@ -327,7 +331,38 @@ public class MainActivity extends Activity {
                 }
                 @Override public void afterTextChanged(Editable e) { }
             });
-            pcCard.addView(macInputs[i], params(-1, dp(48), 0, 0, 0, 0));
+            pcCard.addView(macInputs[i], params(-1, dp(48), 0, 0, 0, dp(10)));
+
+            LinearLayout pcShutdownRow = new LinearLayout(this);
+            pcShutdownRow.setOrientation(LinearLayout.HORIZONTAL);
+            pcShutdownRow.setGravity(Gravity.CENTER_VERTICAL);
+            pcShutdownRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            shutdownButtons[i] = makeOutlinedIconButton("خاموش کردن", Color.rgb(174, 57, 62), R.drawable.ic_power);
+            shutdownButtons[i].setTextSize(11);
+            cancelShutdownButtons[i] = makeOutlinedIconButton("لغو خاموشی", Color.rgb(70, 91, 112), R.drawable.ic_logout);
+            cancelShutdownButtons[i].setTextSize(11);
+            boolean activeShutdownSlot = i < 2;
+            shutdownButtons[i].setEnabled(false);
+            shutdownButtons[i].setAlpha(activeShutdownSlot ? 0.48f : 0.35f);
+            cancelShutdownButtons[i].setEnabled(false);
+            cancelShutdownButtons[i].setAlpha(activeShutdownSlot ? 0.48f : 0.35f);
+            shutdownButtons[i].setText(activeShutdownSlot ? "خاموش کردن" : "رزرو");
+            cancelShutdownButtons[i].setText(activeShutdownSlot ? "لغو خاموشی" : "رزرو");
+            shutdownButtons[i].setOnClickListener(v -> confirmShutdown(
+                    index == 0 ? "کامپیوتر LENOVO" : "کامپیوتر HP",
+                    index == 0 ? "SHUTDOWN2" : "SHUTDOWN3"));
+            cancelShutdownButtons[i].setOnClickListener(v -> confirmCancelShutdown(
+                    index == 0 ? "کامپیوتر LENOVO" : "کامپیوتر HP",
+                    index == 0 ? "CANCEL2" : "CANCEL3"));
+            if (!activeShutdownSlot) {
+                shutdownButtons[i].setEnabled(false);
+                cancelShutdownButtons[i].setEnabled(false);
+            }
+            pcShutdownRow.addView(shutdownButtons[i], new LinearLayout.LayoutParams(0, dp(43), 1f));
+            LinearLayout.LayoutParams pcCancelParams = new LinearLayout.LayoutParams(0, dp(43), 1f);
+            pcCancelParams.setMargins(dp(8), 0, 0, 0);
+            pcShutdownRow.addView(cancelShutdownButtons[i], pcCancelParams);
+            pcCard.addView(pcShutdownRow, params(-1, -2, 0, 0, 0, 0));
             root.addView(pcCard, params(-1, -2, 0, 0, 0, dp(10)));
         }
 
@@ -353,6 +388,26 @@ public class MainActivity extends Activity {
         powerButton.setOnClickListener(v -> sendCommand("POWER"));
         powerRow.addView(powerButton, new LinearLayout.LayoutParams(dp(112), dp(46)));
         powerCard.addView(powerRow);
+
+        LinearLayout laptopShutdownRow = new LinearLayout(this);
+        laptopShutdownRow.setOrientation(LinearLayout.HORIZONTAL);
+        laptopShutdownRow.setGravity(Gravity.CENTER_VERTICAL);
+        laptopShutdownRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        laptopShutdownButton = makeOutlinedIconButton("خاموش کردن ویندوز", Color.rgb(174, 57, 62), R.drawable.ic_power);
+        laptopShutdownButton.setTextSize(11);
+        laptopCancelShutdownButton = makeOutlinedIconButton("لغو خاموشی", Color.rgb(70, 91, 112), R.drawable.ic_logout);
+        laptopCancelShutdownButton.setTextSize(11);
+        laptopShutdownButton.setEnabled(false);
+        laptopShutdownButton.setAlpha(0.48f);
+        laptopCancelShutdownButton.setEnabled(false);
+        laptopCancelShutdownButton.setAlpha(0.48f);
+        laptopShutdownButton.setOnClickListener(v -> confirmShutdown("لپ‌تاپ LENOVO", "SHUTDOWN1"));
+        laptopCancelShutdownButton.setOnClickListener(v -> confirmCancelShutdown("لپ‌تاپ LENOVO", "CANCEL1"));
+        laptopShutdownRow.addView(laptopShutdownButton, new LinearLayout.LayoutParams(0, dp(43), 1f));
+        LinearLayout.LayoutParams laptopCancelParams = new LinearLayout.LayoutParams(0, dp(43), 1f);
+        laptopCancelParams.setMargins(dp(8), 0, 0, 0);
+        laptopShutdownRow.addView(laptopCancelShutdownButton, laptopCancelParams);
+        powerCard.addView(laptopShutdownRow, params(-1, -2, 0, dp(11), 0, 0));
         root.addView(powerCard, params(-1, -2, 0, 0, 0, dp(17)));
 
         // PIR sensor status panel.
@@ -800,6 +855,21 @@ public class MainActivity extends Activity {
                 if (index >= 0) applyNetworkStatus(index, stateValue);
                 status.setText(("ONLINE".equals(stateValue) ? "دستگاه آنلاین شد: " : "دستگاه آفلاین شد: ") + deviceLabel(deviceId));
             }
+        } else if (event.startsWith("PC_POWER|")) {
+            String[] parts = event.split("\\|", 4);
+            if (parts.length >= 3) {
+                String deviceId = parts[1];
+                String action = parts[2];
+                String label = deviceLabel(deviceId);
+                if ("SHUTDOWN_SCHEDULED".equals(action)) {
+                    status.setText("فرمان خاموشی برای " + label + " پذیرفته شد؛ ۳۰ ثانیه فرصت ذخیره اطلاعات داری.");
+                } else if ("SHUTDOWN_CANCELLED".equals(action)) {
+                    status.setText("فرمان لغو خاموشی برای " + label + " ارسال شد.");
+                } else {
+                    String detail = parts.length >= 4 ? parts[3] : "خطای نامشخص";
+                    status.setText("خطای سرویس خاموشی " + label + ": " + detail);
+                }
+            }
         } else if (event.startsWith("MOTION_DEBUG|")) {
             String detail = event.substring("MOTION_DEBUG|".length());
             motionDetail.setText(detail);
@@ -860,6 +930,25 @@ public class MainActivity extends Activity {
         }
         powerButton.setEnabled(enabled);
         powerButton.setAlpha(enabled ? 1f : 0.48f);
+        if (laptopShutdownButton != null) {
+            laptopShutdownButton.setEnabled(enabled);
+            laptopShutdownButton.setAlpha(enabled ? 1f : 0.48f);
+        }
+        if (laptopCancelShutdownButton != null) {
+            laptopCancelShutdownButton.setEnabled(enabled);
+            laptopCancelShutdownButton.setAlpha(enabled ? 1f : 0.48f);
+        }
+        for (int i = 0; i < shutdownButtons.length; i++) {
+            boolean activeSlot = i < 2;
+            if (shutdownButtons[i] != null) {
+                shutdownButtons[i].setEnabled(enabled && activeSlot);
+                shutdownButtons[i].setAlpha(enabled && activeSlot ? 1f : 0.48f);
+            }
+            if (cancelShutdownButtons[i] != null) {
+                cancelShutdownButtons[i].setEnabled(enabled && activeSlot);
+                cancelShutdownButtons[i].setAlpha(enabled && activeSlot ? 1f : 0.48f);
+            }
+        }
         connectButton.setEnabled(true);
     }
 
@@ -900,6 +989,24 @@ public class MainActivity extends Activity {
                     setButtonsEnabled(false);
                     startSyncService(RubikaSyncService.ACTION_LOGOUT, null, null, null, null);
                 })
+                .show();
+    }
+
+    private void confirmShutdown(String deviceName, String command) {
+        new AlertDialog.Builder(this)
+                .setTitle("خاموش کردن " + deviceName)
+                .setMessage("فرمان خاموشی با تأخیر ۳۰ ثانیه ارسال می‌شود. قبل از ادامه، فایل‌های باز را ذخیره کن.")
+                .setNegativeButton("انصراف", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("تأیید خاموشی", (dialog, which) -> sendCommand(command))
+                .show();
+    }
+
+    private void confirmCancelShutdown(String deviceName, String command) {
+        new AlertDialog.Builder(this)
+                .setTitle("لغو خاموشی " + deviceName)
+                .setMessage("درخواست لغو خاموشیِ در حال انتظار به کامپیوتر ارسال شود؟")
+                .setNegativeButton("انصراف", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("لغو خاموشی", (dialog, which) -> sendCommand(command))
                 .show();
     }
 

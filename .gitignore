@@ -1,0 +1,11 @@
+.gradle/
+**/build/
+**/bin/
+**/obj/
+WindowsAgent/publish/
+WindowsAgent/appsettings.json
+*.user
+*.suo
+local.properties
+
+**/WemosLocalConfig.h
