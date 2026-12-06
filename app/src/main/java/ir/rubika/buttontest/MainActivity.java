@@ -232,8 +232,8 @@ public class MainActivity extends Activity {
                 params(-1, -2, dp(2), 0, 0, dp(10)));
 
         // Three configurable Wake-on-LAN destinations.
-        final String[] computerNames = {"لپ‌تاپ Lenovo", "کامپیوتر دوم", "کامپیوتر سوم"};
-        final String[] computerDetails = {"رایانه اصلی", "ایستگاه کاری شماره ۲", "ایستگاه کاری شماره ۳"};
+        final String[] computerNames = {"کامپیوتر LENOVO", "کامپیوتر HP", "کامپیوتر اضافه"};
+        final String[] computerDetails = {"سیستم اصلی شبکه", "سیستم دوم شبکه", "سیستم سوم شبکه"};
         final String[] macPreferenceKeys = {"mac_pc_1", "mac_pc_2", "mac_pc_3"};
         final String[] defaultMacs = {"6C:4B:90:24:AE:F2", "", ""};
         final int[] computerColors = {
@@ -291,7 +291,7 @@ public class MainActivity extends Activity {
             root.addView(pcCard, params(-1, -2, 0, 0, 0, dp(10)));
         }
 
-        // Dedicated physical power action for the Lenovo laptop servo.
+        // Dedicated physical power action for the Lenovo computer servo.
         LinearLayout powerCard = makeSurfaceCard(19, 14);
         LinearLayout powerRow = new LinearLayout(this);
         powerRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
         LinearLayout powerTexts = new LinearLayout(this);
         powerTexts.setOrientation(LinearLayout.VERTICAL);
         powerTexts.setPadding(0, 0, dp(11), 0);
-        powerTexts.addView(textView("پاور فیزیکی لپ‌تاپ", 14, ink, true));
+        powerTexts.addView(textView("پاور فیزیکی کامپیوتر LENOVO", 14, ink, true));
         powerTexts.addView(textView("فشار دکمه پاور با سرووموتور", 10, muted, false),
                 params(-1, -2, 0, dp(4), 0, 0));
         powerRow.addView(powerTexts, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -780,11 +780,14 @@ public class MainActivity extends Activity {
         }
         String mac = macInputs[index].getText().toString().trim().toUpperCase(java.util.Locale.US);
         if (!mac.matches("(?i)^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$")) {
-            status.setText("آدرس MAC کامپیوتر " + (index + 1) + " را به شکل AA:BB:CC:DD:EE:FF وارد کن.");
+            String[] names = {"LENOVO", "HP", "اضافه"};
+            status.setText("آدرس MAC کامپیوتر " + names[index] + " را به شکل AA:BB:CC:DD:EE:FF وارد کن.");
             macInputs[index].requestFocus();
             return;
         }
-        sendCommand("WOL" + (index + 1) + "-" + mac);
+        // Wemos command names: Lenovo=WOL, HP=WOL2, Additional=WOL3.
+        String command = (index == 0 ? "WOL" : index == 1 ? "WOL2" : "WOL3") + " " + mac;
+        sendCommand(command);
     }
 
     private void sendCommand(String command) {

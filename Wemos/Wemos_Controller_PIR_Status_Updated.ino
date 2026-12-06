@@ -332,9 +332,9 @@ void sendWakePacketForMac(const byte targetMac[6], const String& deviceName) {
   sendRubikaText(message);
 }
 
-// Backward-compatible default WOL command: Lenovo laptop MAC.
+// Default WOL command targets the Lenovo computer MAC configured above.
 void sendWakePacket() {
-  sendWakePacketForMac(pcMac, "لپ‌تاپ Lenovo");
+  sendWakePacketForMac(pcMac, "کامپیوتر LENOVO");
 }
 
 // =====================================
@@ -383,32 +383,52 @@ void processRubikaCommand(
     return;
   }
 
-  // Multi-computer WOL command format: WOL1-MAC, WOL2-MAC or WOL3-MAC.
-  if (command.startsWith("WOL1-") || command.startsWith("WOL2-") || command.startsWith("WOL3-")) {
-    int separator = command.indexOf('-');
-    String macText = command.substring(separator + 1);
-    byte targetMac[6];
-    if (!parseMacAddress(macText, targetMac)) {
-      sendRubikaText("خطا: فرمت MAC نامعتبر است. نمونه: AA:BB:CC:DD:EE:FF");
+  // Multi-computer WOL protocol from the Android app:
+  // WOL <MAC>  -> LENOVO
+  // WOL2 <MAC> -> HP
+  // WOL3 <MAC> -> Additional computer
+  // Older WOL1-MAC / WOL2-MAC / WOL3-MAC messages remain supported.
+  String wolCommand = command;
+  if (wolCommand.startsWith("/")) {
+    wolCommand.remove(0, 1);
+  }
+
+  int separator = wolCommand.indexOf(' ');
+  if (separator < 0) separator = wolCommand.indexOf('-');
+
+  String commandName = separator >= 0 ? wolCommand.substring(0, separator) : wolCommand;
+  String macText = separator >= 0 ? wolCommand.substring(separator + 1) : "";
+
+  // Backward compatibility: WOL1 is an alias for the Lenovo WOL command.
+  if (commandName == "WOL1") commandName = "WOL";
+
+  if (commandName == "WOL" || commandName == "WOL2" || commandName == "WOL3") {
+    if (macText.length() == 0) {
+      if (commandName == "WOL") {
+        // Plain WOL keeps working with the Lenovo MAC configured in pcMac.
+        sendWakePacket();
+      } else {
+        sendRubikaText("برای " + commandName + " باید MAC را همراه فرمان بفرستی؛ نمونه: " + commandName + " AA:BB:CC:DD:EE:FF");
+      }
       return;
     }
 
-    String deviceName = "کامپیوتر";
-    if (command.startsWith("WOL1-")) deviceName = "لپ‌تاپ Lenovo";
-    else if (command.startsWith("WOL2-")) deviceName = "کامپیوتر دوم";
-    else if (command.startsWith("WOL3-")) deviceName = "کامپیوتر سوم";
+    byte targetMac[6];
+    if (!parseMacAddress(macText, targetMac)) {
+      sendRubikaText("خطا: فرمت MAC نامعتبر است. نمونه: WOL2 AA:BB:CC:DD:EE:FF");
+      return;
+    }
+
+    String deviceName = "کامپیوتر LENOVO";
+    if (commandName == "WOL2") deviceName = "کامپیوتر HP";
+    else if (commandName == "WOL3") deviceName = "کامپیوتر اضافه";
 
     sendWakePacketForMac(targetMac, deviceName);
     return;
   }
 
-  // Legacy WOL command uses the MAC configured in pcMac above.
-  if (
-    command == "WOL" ||
-    command == "/WOL" ||
-    command == "روشن"
-  ) {
-
+  // Legacy spoken command still targets the Lenovo computer.
+  if (command == "روشن") {
     sendWakePacket();
     return;
   }
