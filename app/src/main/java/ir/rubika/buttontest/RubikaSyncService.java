@@ -181,6 +181,22 @@ public class RubikaSyncService extends Service {
             emit(event);
             return;
         }
+        if (event.startsWith("PC_STATUS|")) {
+            String[] parts = event.split("\\|", 3);
+            if (parts.length == 3) {
+                String id = parts[1];
+                String state = parts[2].toUpperCase(java.util.Locale.US);
+                if (("LAPTOP_LENOVO".equals(id) || "LENOVO_PC".equals(id) || "HP_PC".equals(id))
+                        && ("ONLINE".equals(state) || "OFFLINE".equals(state))) {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putString("pc_state_" + id, state)
+                            .putLong("pc_state_" + id + "_at", System.currentTimeMillis())
+                            .apply();
+                    emit("PC_STATUS|" + id + "|" + state);
+                }
+            }
+            return;
+        }
         if (event.startsWith("MOTION_ON")) {
             if (!motionActive) {
                 motionActive = true;

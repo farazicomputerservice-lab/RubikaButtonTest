@@ -1,0 +1,28 @@
+NETWORK MAPPING — TP-Link TD-W8961N DHCP reservations (static)
+
+Laptop Lenovo (servo/POWER)
+Hostname: LENOVO-LAPTOP.local
+Reserved IP: 192.168.1.102
+MAC: 68:F7:28:15:F8:2D
+
+Desktop Lenovo (WOL)
+Hostname: FARAZIPCSERVICE
+Reserved IP: 192.168.1.109
+MAC: 6C:4B:90:24:AE:F2
+Command from Android: WOL <MAC>
+
+HP desktop (WOL2)
+Hostname: HP3
+Reserved IP: 192.168.1.103
+MAC: 10:E7:C6:B8:EC:97
+Command from Android: WOL2 <MAC>
+
+Future computer: not installed. WOL3 remains reserved and disabled in Android.
+
+Wemos monitoring order:
+1) Query hostname first: mDNS for .local and LLMNR for single-label Windows names.
+2) Try ordinary DNS for single-label hostnames.
+3) If hostname resolution is unavailable, use the matching router-reserved static IP above.
+4) Ping each known device in rotation; require two consecutive opposite results before changing online/offline state.
+
+Important: Windows ping resolving a single-label name does not prove that ESP8266 can use the same Windows NetBIOS/LLMNR resolver path. The static DHCP reservations are intentional fallback for reliable monitoring.

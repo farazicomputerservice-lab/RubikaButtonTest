@@ -28,18 +28,21 @@ type Client struct {
 	closed           bool
 	motionListening  bool
 	lastMotionMarker string
+	lastPCStates     map[string]string
 	phone            string
 }
 
 var botGUIDPattern = regexp.MustCompile(`b0[A-Za-z0-9]{12,}`)
 var pirMarkerPattern = regexp.MustCompile(`(?i)PIR\s*\|\s*(ON|OFF|WAIT)`)
+var pcStatusPattern = regexp.MustCompile(`(?i)PCSTATE\s*\|\s*(LAPTOP_LENOVO|LENOVO_PC|HP_PC)\s*\|\s*(ONLINE|OFFLINE)`)
 
 // CreateClient creates a bridge instance.
 func CreateClient() *Client {
 	return &Client{
-		events:  make(chan string, 32),
-		codes:   make(chan string, 2),
-		started: make(map[string]bool),
+		events:       make(chan string, 32),
+		codes:        make(chan string, 2),
+		started:      make(map[string]bool),
+		lastPCStates: make(map[string]string),
 	}
 }
 
@@ -300,10 +303,14 @@ func (c *Client) StartMotionMonitor(target string) string {
 			messageText = event.JSON("")
 		}
 
+		rawEvent := event.JSON("")
 		if !c.emitPIRMarker(messageText) {
 			// The complete update may contain the text in a nested block not
 			// covered by Event.Text(). This fallback searches the raw payload.
-			c.emitPIRMarker(event.JSON(""))
+			c.emitPIRMarker(rawEvent)
+		}
+		if !c.emitPCStatusMarkers(messageText) {
+			c.emitPCStatusMarkers(rawEvent)
 		}
 		return nil
 	}, listeners.NewMessages(nil))
@@ -361,6 +368,38 @@ func (c *Client) emitPIRMarker(raw string) bool {
 	return true
 }
 
+// emitPCStatusMarkers extracts the newest status for each monitored device.
+// Rubika chat history is newest-first, so the first match per device wins.
+func (c *Client) emitPCStatusMarkers(raw string) bool {
+	matches := pcStatusPattern.FindAllStringSubmatch(raw, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	seen := make(map[string]bool)
+	for _, match := range matches {
+		if len(match) < 3 {
+			continue
+		}
+		id := strings.ToUpper(match[1])
+		state := strings.ToUpper(match[2])
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		c.mu.Lock()
+		previous := c.lastPCStates[id]
+		if c.lastPCStates == nil {
+			c.lastPCStates = make(map[string]string)
+		}
+		c.lastPCStates[id] = state
+		c.mu.Unlock()
+		if previous != state {
+			c.pushEvent("PC_STATUS|" + id + "|" + state)
+		}
+	}
+	return true
+}
+
 // pollMotionHistory reads the most recent messages from the bot conversation.
 // GetChatHistory returns newest-first, so the first PIR marker represents the
 // latest known sensor state. The WebSocket path remains active in parallel.
@@ -384,8 +423,10 @@ func (c *Client) pollMotionHistory(ctx context.Context, acc *account.Account, gu
 		} else if history != nil {
 			lastError = ""
 			raw := history.JSON("")
-			if !c.emitPIRMarker(raw) && firstCheck {
-				c.pushEvent("MOTION_DEBUG|تاریخچه گفت‌وگوی ربات دریافت شد، اما هنوز پیام PIR|ON یا PIR|OFF در آن پیدا نشد.")
+			foundPIR := c.emitPIRMarker(raw)
+			foundPC := c.emitPCStatusMarkers(raw)
+			if !foundPIR && !foundPC && firstCheck {
+				c.pushEvent("MOTION_DEBUG|تاریخچه دریافت شد؛ هنوز نشانگر وضعیت PIR یا رایانه‌ها در پیام‌ها پیدا نشد.")
 			}
 		}
 		firstCheck = false

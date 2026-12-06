@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private TextView motionDetail;
     private CheckBox alarmToggle;
     private Button stopAlarmButton;
+    private final TextView[] networkStatusViews = new TextView[3];
     private boolean connected = false;
     private boolean promptVisible = false;
     private boolean receiverRegistered = false;
@@ -62,6 +63,18 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.rgb(244, 247, 251));
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+
+        // Apply the router-confirmed MAC mapping once for this release.
+        // LENOVO desktop uses WOL; HP desktop uses WOL2; the laptop remains on servo/POWER.
+        SharedPreferences mappingPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (mappingPrefs.getInt("router_mapping_version", 0) < 31) {
+            mappingPrefs.edit()
+                    .putString("mac_pc_1", "6C:4B:90:24:AE:F2")
+                    .putString("mac_pc_2", "10:E7:C6:B8:EC:97")
+                    .putInt("router_mapping_version", 31)
+                    .apply();
+        }
+
         buildUi();
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -69,6 +82,7 @@ public class MainActivity extends Activity {
         targetInput.setText(prefs.getString("target", ""));
         logoutButton.setVisibility(prefs.getString("phone", "").isEmpty() ? View.GONE : View.VISIBLE);
         restoreMotionState();
+        restoreNetworkStatuses();
 
         if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -81,6 +95,7 @@ public class MainActivity extends Activity {
         super.onStart();
         registerServiceReceiver();
         restoreMotionState();
+        restoreNetworkStatuses();
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String phone = prefs.getString("phone", "");
         String target = prefs.getString("target", "");
@@ -228,14 +243,25 @@ public class MainActivity extends Activity {
         accountCard.addView(logoutButton, params(-1, dp(45), 0, 0, 0, 0));
         root.addView(accountCard, params(-1, -2, 0, 0, 0, dp(20)));
 
-        root.addView(sectionHeading("رایانه‌های شبکه", "سه مقصد برای روشن‌کردن از راه دور", R.drawable.ic_desktop),
+        root.addView(sectionHeading("وضعیت آنلاین دستگاه‌ها", "Ping خودکار توسط Wemos • سه دستگاه فعال", R.drawable.ic_network),
                 params(-1, -2, dp(2), 0, 0, dp(10)));
 
-        // Three configurable Wake-on-LAN destinations.
-        final String[] computerNames = {"کامپیوتر LENOVO", "کامپیوتر HP", "کامپیوتر اضافه"};
-        final String[] computerDetails = {"سیستم اصلی شبکه", "سیستم دوم شبکه", "سیستم سوم شبکه"};
+        LinearLayout networkStatusCard = makeSurfaceCard(19, 13);
+        addNetworkStatusRow(networkStatusCard, 0, "لپ‌تاپ LENOVO", "LENOVO-LAPTOP.local  •  192.168.1.102", R.drawable.ic_laptop, Color.rgb(36, 105, 165));
+        addNetworkStatusDivider(networkStatusCard);
+        addNetworkStatusRow(networkStatusCard, 1, "کامپیوتر LENOVO", "FARAZIPCSERVICE  •  192.168.1.109", R.drawable.ic_desktop, Color.rgb(22, 126, 135));
+        addNetworkStatusDivider(networkStatusCard);
+        addNetworkStatusRow(networkStatusCard, 2, "کامپیوتر HP", "HP3  •  192.168.1.103", R.drawable.ic_desktop, Color.rgb(93, 91, 166));
+        root.addView(networkStatusCard, params(-1, -2, 0, 0, 0, dp(18)));
+
+        root.addView(sectionHeading("روشن‌کردن از راه دور", "دو کامپیوتر WOL و یک جایگاه رزرو برای آینده", R.drawable.ic_desktop),
+                params(-1, -2, dp(2), 0, 0, dp(10)));
+
+        // Two active Wake-on-LAN destinations. The third slot is kept disabled for a future computer.
+        final String[] computerNames = {"کامپیوتر LENOVO", "کامپیوتر HP", "جایگاه کامپیوتر آینده"};
+        final String[] computerDetails = {"FARAZIPCSERVICE  •  192.168.1.109  •  WOL", "HP3  •  192.168.1.103  •  WOL2", "فعلاً دستگاهی ثبت نشده است؛ بعداً فعال می‌شود"};
         final String[] macPreferenceKeys = {"mac_pc_1", "mac_pc_2", "mac_pc_3"};
-        final String[] defaultMacs = {"6C:4B:90:24:AE:F2", "", ""};
+        final String[] defaultMacs = {"6C:4B:90:24:AE:F2", "10:E7:C6:B8:EC:97", ""};
         final int[] computerColors = {
                 Color.rgb(36, 105, 165), Color.rgb(22, 126, 135), Color.rgb(93, 91, 166)
         };
@@ -248,7 +274,7 @@ public class MainActivity extends Activity {
             topRow.setGravity(Gravity.CENTER_VERTICAL);
             topRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-            ImageView pcIcon = iconBadge(i == 0 ? R.drawable.ic_laptop : R.drawable.ic_desktop,
+            ImageView pcIcon = iconBadge(R.drawable.ic_desktop,
                     computerColors[i], blend(computerColors[i], Color.WHITE, 0.91f), 48);
             topRow.addView(pcIcon, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
@@ -257,7 +283,7 @@ public class MainActivity extends Activity {
             pcTexts.setPadding(0, 0, dp(11), 0);
             TextView pcName = textView(computerNames[i], 15, ink, true);
             pcTexts.addView(pcName);
-            pcTexts.addView(textView(computerDetails[i] + "  •  Wake-on-LAN", 10, muted, false),
+            pcTexts.addView(textView(computerDetails[i], 10, muted, false),
                     params(-1, -2, 0, dp(4), 0, 0));
             topRow.addView(pcTexts, new LinearLayout.LayoutParams(0, -2, 1f));
 
@@ -266,6 +292,7 @@ public class MainActivity extends Activity {
             wolButtons[i].setPadding(dp(8), 0, dp(8), 0);
             wolButtons[i].setEnabled(false);
             wolButtons[i].setAlpha(0.48f);
+            wolButtons[i].setText(i == 2 ? "رزرو" : "روشن کن");
             wolButtons[i].setOnClickListener(v -> sendWolCommand(index));
             topRow.addView(wolButtons[i], new LinearLayout.LayoutParams(dp(112), dp(45)));
             pcCard.addView(topRow, params(-1, -2, 0, 0, 0, dp(12)));
@@ -277,7 +304,20 @@ public class MainActivity extends Activity {
                     | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             macInputs[i].setTextDirection(View.TEXT_DIRECTION_LTR);
             macInputs[i].setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
-            macInputs[i].setText(devicePrefs.getString(macPreferenceKeys[i], defaultMacs[i]));
+            String savedMac = devicePrefs.getString(macPreferenceKeys[i], "");
+            if (savedMac == null || savedMac.trim().isEmpty()) {
+                savedMac = defaultMacs[i];
+                if (!savedMac.isEmpty()) {
+                    devicePrefs.edit().putString(macPreferenceKeys[i], savedMac).apply();
+                }
+            }
+            macInputs[i].setText(savedMac);
+            if (i == 2) {
+                macInputs[i].setEnabled(false);
+                macInputs[i].setAlpha(0.55f);
+                macInputs[i].setHint("برای کامپیوتر آینده رزرو شده است");
+                macInputs[i].setFocusable(false);
+            }
             macInputs[i].addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -302,8 +342,8 @@ public class MainActivity extends Activity {
         LinearLayout powerTexts = new LinearLayout(this);
         powerTexts.setOrientation(LinearLayout.VERTICAL);
         powerTexts.setPadding(0, 0, dp(11), 0);
-        powerTexts.addView(textView("پاور فیزیکی کامپیوتر LENOVO", 14, ink, true));
-        powerTexts.addView(textView("فشار دکمه پاور با سرووموتور", 10, muted, false),
+        powerTexts.addView(textView("پاور فیزیکی لپ‌تاپ LENOVO", 14, ink, true));
+        powerTexts.addView(textView("LENOVO-LAPTOP.local  •  192.168.1.102  •  سرووموتور", 10, muted, false),
                 params(-1, -2, 0, dp(4), 0, 0));
         powerRow.addView(powerTexts, new LinearLayout.LayoutParams(0, -2, 1f));
         powerButton = makeIconButton("POWER", Color.rgb(26, 132, 91), R.drawable.ic_power);
@@ -448,6 +488,77 @@ public class MainActivity extends Activity {
         scroll.setBackgroundColor(bg);
         scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
         setContentView(scroll);
+    }
+
+    private void addNetworkStatusRow(LinearLayout parent, int index, String title, String detail, int iconRes, int accent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        ImageView icon = iconBadge(iconRes, accent, blend(accent, Color.WHITE, 0.90f), 40);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(0, 0, dp(10), 0);
+        labels.addView(textView(title, 13, Color.rgb(29, 48, 69), true));
+        TextView detailView = textView(detail, 9, Color.rgb(111, 126, 144), false);
+        detailView.setTextDirection(View.TEXT_DIRECTION_LTR);
+        labels.addView(detailView, params(-1, -2, 0, dp(3), 0, 0));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView state = textView("در انتظار Ping", 10, Color.rgb(105, 121, 140), true);
+        state.setGravity(Gravity.CENTER);
+        state.setPadding(dp(9), dp(6), dp(9), dp(6));
+        state.setBackground(makeRounded(Color.rgb(239, 243, 248), dp(20), Color.rgb(220, 228, 237)));
+        networkStatusViews[index] = state;
+        row.addView(state, new LinearLayout.LayoutParams(-2, dp(32)));
+        parent.addView(row, params(-1, -2, 0, dp(4), 0, dp(4)));
+    }
+
+    private void addNetworkStatusDivider(LinearLayout parent) {
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.rgb(235, 239, 244));
+        parent.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private void restoreNetworkStatuses() {
+        if (networkStatusViews[0] == null) return;
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String[] ids = {"LAPTOP_LENOVO", "LENOVO_PC", "HP_PC"};
+        for (int i = 0; i < ids.length; i++) {
+            String state = prefs.getString("pc_state_" + ids[i], "UNKNOWN");
+            applyNetworkStatus(i, state);
+        }
+    }
+
+    private void applyNetworkStatus(int index, String state) {
+        if (index < 0 || index >= networkStatusViews.length || networkStatusViews[index] == null) return;
+        TextView view = networkStatusViews[index];
+        int textColor;
+        int fill;
+        int stroke;
+        String label;
+        if ("ONLINE".equalsIgnoreCase(state)) {
+            label = "آنلاین";
+            textColor = Color.rgb(24, 126, 83);
+            fill = Color.rgb(231, 247, 239);
+            stroke = Color.rgb(190, 226, 205);
+        } else if ("OFFLINE".equalsIgnoreCase(state)) {
+            label = "آفلاین";
+            textColor = Color.rgb(174, 66, 60);
+            fill = Color.rgb(255, 239, 237);
+            stroke = Color.rgb(241, 202, 198);
+        } else {
+            label = "در انتظار Ping";
+            textColor = Color.rgb(105, 121, 140);
+            fill = Color.rgb(239, 243, 248);
+            stroke = Color.rgb(220, 228, 237);
+        }
+        view.setText(label);
+        view.setTextColor(textColor);
+        view.setBackground(makeRounded(fill, dp(20), stroke));
     }
 
     private TextView textView(String value, int sizeSp, int color, boolean bold) {
@@ -677,7 +788,18 @@ public class MainActivity extends Activity {
         } else if (event.startsWith("SESSION_SAVE_WARNING|")) {
             status.setText(event.substring("SESSION_SAVE_WARNING|".length()));
         } else if ("SYNC_LISTENING".equals(event)) {
-            status.setText("اتصال زنده روبیکا فعال است؛ پیام‌های PIR پیوسته دریافت می‌شوند.");
+            status.setText("اتصال زنده روبیکا فعال است؛ پیام‌های PIR و وضعیت رایانه‌ها دریافت می‌شوند.");
+        } else if (event.startsWith("PC_STATUS|")) {
+            String[] parts = event.split("\\|", 3);
+            if (parts.length == 3) {
+                String deviceId = parts[1];
+                String stateValue = parts[2];
+                int index = "LAPTOP_LENOVO".equals(deviceId) ? 0
+                        : "LENOVO_PC".equals(deviceId) ? 1
+                        : "HP_PC".equals(deviceId) ? 2 : -1;
+                if (index >= 0) applyNetworkStatus(index, stateValue);
+                status.setText(("ONLINE".equals(stateValue) ? "دستگاه آنلاین شد: " : "دستگاه آفلاین شد: ") + deviceLabel(deviceId));
+            }
         } else if (event.startsWith("MOTION_DEBUG|")) {
             String detail = event.substring("MOTION_DEBUG|".length());
             motionDetail.setText(detail);
@@ -720,11 +842,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String deviceLabel(String id) {
+        if ("LAPTOP_LENOVO".equals(id)) return "لپ‌تاپ LENOVO";
+        if ("LENOVO_PC".equals(id)) return "کامپیوتر LENOVO";
+        if ("HP_PC".equals(id)) return "کامپیوتر HP";
+        return id;
+    }
+
     private void setButtonsEnabled(boolean enabled) {
-        for (Button button : wolButtons) {
+        for (int i = 0; i < wolButtons.length; i++) {
+            Button button = wolButtons[i];
             if (button != null) {
-                button.setEnabled(enabled);
-                button.setAlpha(enabled ? 1f : 0.48f);
+                boolean activeSlot = i < 2;
+                button.setEnabled(enabled && activeSlot);
+                button.setAlpha(enabled && activeSlot ? 1f : 0.48f);
             }
         }
         powerButton.setEnabled(enabled);
@@ -773,7 +904,10 @@ public class MainActivity extends Activity {
     }
 
     private void sendWolCommand(int index) {
-        if (index < 0 || index >= macInputs.length) return;
+        if (index < 0 || index >= 2) {
+            status.setText("جایگاه کامپیوتر چهارم برای آینده رزرو شده است.");
+            return;
+        }
         if (!connected) {
             status.setText("اتصال زنده روبیکا برقرار نیست.");
             return;
