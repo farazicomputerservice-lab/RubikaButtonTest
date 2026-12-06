@@ -113,113 +113,163 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
+        final int bg = Color.rgb(244, 247, 251);
+        final int ink = Color.rgb(25, 42, 62);
+        final int muted = Color.rgb(105, 121, 140);
+        final int border = Color.rgb(226, 233, 241);
+
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(Color.rgb(17, 31, 49));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setPadding(dp(18), dp(18), dp(18), dp(24));
-        root.setBackgroundColor(Color.rgb(243, 247, 252));
+        root.setPadding(dp(16), dp(14), dp(16), dp(30));
+        root.setBackgroundColor(bg);
 
-        // Branded header card
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        header.setPadding(dp(18), dp(20), dp(18), dp(20));
-        GradientDrawable headerBg = new GradientDrawable(
+        // Premium dark-blue hero panel.
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        hero.setPadding(dp(19), dp(20), dp(19), dp(17));
+        GradientDrawable heroBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(24, 47, 78), Color.rgb(35, 83, 129)});
-        headerBg.setCornerRadius(dp(24));
-        header.setBackground(headerBg);
-        header.setElevation(dp(4));
+                new int[]{Color.rgb(12, 31, 53), Color.rgb(24, 76, 111), Color.rgb(20, 112, 124)});
+        heroBg.setCornerRadius(dp(27));
+        hero.setBackground(heroBg);
+        hero.setElevation(dp(5));
+
+        LinearLayout heroTop = new LinearLayout(this);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+        heroTop.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         ImageView brandIcon = new ImageView(this);
         brandIcon.setImageResource(R.drawable.ic_network);
         brandIcon.setColorFilter(Color.WHITE);
         brandIcon.setContentDescription("شبکه کامپیوترها");
-        GradientDrawable iconCircle = new GradientDrawable();
-        iconCircle.setShape(GradientDrawable.OVAL);
-        iconCircle.setColor(0x2AFFFFFF);
-        iconCircle.setStroke(dp(1), 0x55FFFFFF);
-        brandIcon.setBackground(iconCircle);
-        brandIcon.setPadding(dp(12), dp(12), dp(12), dp(12));
-        header.addView(brandIcon, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        GradientDrawable brandCircle = new GradientDrawable();
+        brandCircle.setShape(GradientDrawable.OVAL);
+        brandCircle.setColor(0x24FFFFFF);
+        brandCircle.setStroke(dp(1), 0x55FFFFFF);
+        brandIcon.setBackground(brandCircle);
+        brandIcon.setPadding(dp(13), dp(13), dp(13), dp(13));
+        heroTop.addView(brandIcon, new LinearLayout.LayoutParams(dp(64), dp(64)));
 
-        LinearLayout headerTexts = new LinearLayout(this);
-        headerTexts.setOrientation(LinearLayout.VERTICAL);
-        headerTexts.setPadding(0, 0, dp(14), 0);
-        TextView title = new TextView(this);
-        title.setText("روشن کردن شبکه‌های کامپیوتری");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(25);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        headerTexts.addView(title, params(-1, -2, 0, 0, 0, dp(5)));
+        LinearLayout heroTexts = new LinearLayout(this);
+        heroTexts.setOrientation(LinearLayout.VERTICAL);
+        heroTexts.setPadding(0, 0, dp(14), 0);
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("مدیریت سه رایانه و پایش زنده با روبیکا");
-        subtitle.setTextColor(0xFFD9E7F5);
-        subtitle.setTextSize(13);
-        headerTexts.addView(subtitle, params(-1, -2, 0, 0, 0, 0));
-        header.addView(headerTexts, new LinearLayout.LayoutParams(0, -2, 1f));
-        root.addView(header, params(-1, -2, 0, 0, 0, dp(20)));
+        TextView eyebrow = textView("SMART NETWORK CONTROL", 10, 0xFFB7DCEB, true);
+        eyebrow.setLetterSpacing(0.08f);
+        heroTexts.addView(eyebrow, params(-1, -2, 0, 0, 0, dp(5)));
 
-        TextView accountLabel = new TextView(this);
-        accountLabel.setText("اتصال به حساب روبیکا");
-        accountLabel.setTextColor(Color.rgb(39, 57, 79));
-        accountLabel.setTextSize(15);
-        accountLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        root.addView(accountLabel, params(-1, -2, dp(3), 0, 0, dp(9)));
+        TextView title = textView("روشن کردن شبکه‌های کامپیوتری", 21, Color.WHITE, true);
+        title.setMaxLines(2);
+        heroTexts.addView(title, params(-1, -2, 0, 0, 0, dp(5)));
 
-        phoneInput = makeInput("شماره موبایل روبیکا با کد کشور، مثل +98912...", InputType.TYPE_CLASS_PHONE);
-        root.addView(phoneInput, params(-1, dp(56), 0, 0, 0, dp(10)));
+        TextView subtitle = textView("مدیریت سه رایانه و پایش زنده با روبیکا", 12, 0xFFD9E9F1, false);
+        heroTexts.addView(subtitle, params(-1, -2, 0, 0, 0, 0));
+        heroTop.addView(heroTexts, new LinearLayout.LayoutParams(0, -2, 1f));
+        hero.addView(heroTop, params(-1, -2, 0, 0, 0, dp(17)));
 
-        targetInput = makeInput("شناسه ربات با b0... یا نام‌کاربری @bot", InputType.TYPE_CLASS_TEXT);
-        root.addView(targetInput, params(-1, dp(56), 0, 0, 0, dp(12)));
+        LinearLayout heroBadges = new LinearLayout(this);
+        heroBadges.setOrientation(LinearLayout.HORIZONTAL);
+        heroBadges.setGravity(Gravity.CENTER_VERTICAL);
+        heroBadges.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        heroBadges.addView(makePill("۳ رایانه", 0xFFE6F4FA, 0x22FFFFFF),
+                new LinearLayout.LayoutParams(-2, dp(30)));
+        heroBadges.addView(makePill("Wake-on-LAN", 0xFFE6F4FA, 0x22FFFFFF),
+                params(-2, dp(30), dp(7), 0, 0, 0));
+        heroBadges.addView(makePill("PIR + Rubika", 0xFFE6F4FA, 0x22FFFFFF),
+                params(-2, dp(30), dp(7), 0, 0, 0));
+        hero.addView(heroBadges);
+        root.addView(hero, params(-1, -2, 0, 0, 0, dp(19)));
 
-        connectButton = makeIconButton("اتصال زنده روبیکا", Color.rgb(58, 76, 105), R.drawable.ic_link);
+        // Account card.
+        LinearLayout accountCard = makeSurfaceCard(21, 15);
+        LinearLayout accountHeading = new LinearLayout(this);
+        accountHeading.setOrientation(LinearLayout.HORIZONTAL);
+        accountHeading.setGravity(Gravity.CENTER_VERTICAL);
+        accountHeading.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        ImageView accountIcon = iconBadge(R.drawable.ic_link, Color.rgb(38, 105, 158), Color.rgb(232, 243, 251), 42);
+        accountHeading.addView(accountIcon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout accountTexts = new LinearLayout(this);
+        accountTexts.setOrientation(LinearLayout.VERTICAL);
+        accountTexts.setPadding(0, 0, dp(11), 0);
+        accountTexts.addView(textView("اتصال روبیکا", 16, ink, true));
+        accountTexts.addView(textView("برای ارسال فرمان و دریافت هشدارهای حرکت", 11, muted, false),
+                params(-1, -2, 0, dp(3), 0, 0));
+        accountHeading.addView(accountTexts, new LinearLayout.LayoutParams(0, -2, 1f));
+        accountCard.addView(accountHeading, params(-1, -2, 0, 0, 0, dp(14)));
+
+        TextView phoneLabel = textView("شماره حساب", 12, muted, true);
+        accountCard.addView(phoneLabel, params(-1, -2, 0, 0, 0, dp(5)));
+        phoneInput = makeInput("شماره موبایل با کد کشور، مانند +98912...", InputType.TYPE_CLASS_PHONE);
+        accountCard.addView(phoneInput, params(-1, dp(52), 0, 0, 0, dp(10)));
+
+        TextView targetLabel = textView("ربات مقصد", 12, muted, true);
+        accountCard.addView(targetLabel, params(-1, -2, 0, 0, 0, dp(5)));
+        targetInput = makeInput("شناسه b0... یا نام‌کاربری @bot", InputType.TYPE_CLASS_TEXT);
+        accountCard.addView(targetInput, params(-1, dp(52), 0, 0, 0, dp(12)));
+
+        connectButton = makeIconButton("اتصال زنده روبیکا", Color.rgb(35, 105, 157), R.drawable.ic_link);
         connectButton.setOnClickListener(v -> beginLogin());
-        root.addView(connectButton, params(-1, dp(56), 0, 0, 0, dp(9)));
+        accountCard.addView(connectButton, params(-1, dp(53), 0, 0, 0, dp(8)));
 
         logoutButton = makeOutlinedIconButton("خروج از حساب روبیکا", Color.rgb(174, 57, 62), R.drawable.ic_logout);
         logoutButton.setVisibility(View.GONE);
         logoutButton.setOnClickListener(v -> confirmLogout());
-        root.addView(logoutButton, params(-1, dp(48), 0, 0, 0, dp(22)));
+        accountCard.addView(logoutButton, params(-1, dp(45), 0, 0, 0, 0));
+        root.addView(accountCard, params(-1, -2, 0, 0, 0, dp(20)));
 
-        TextView commandsLabel = new TextView(this);
-        commandsLabel.setText("کامپیوترهای شبکه  •  Wake-on-LAN");
-        commandsLabel.setTextColor(Color.rgb(39, 57, 79));
-        commandsLabel.setTextSize(15);
-        commandsLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        root.addView(commandsLabel, params(-1, -2, dp(3), 0, 0, dp(10)));
+        root.addView(sectionHeading("رایانه‌های شبکه", "سه مقصد برای روشن‌کردن از راه دور", R.drawable.ic_desktop),
+                params(-1, -2, dp(2), 0, 0, dp(10)));
 
-        // Three configurable Wake-on-LAN targets. MAC addresses are saved on this phone.
+        // Three configurable Wake-on-LAN destinations.
         final String[] computerNames = {"لپ‌تاپ Lenovo", "کامپیوتر دوم", "کامپیوتر سوم"};
+        final String[] computerDetails = {"رایانه اصلی", "ایستگاه کاری شماره ۲", "ایستگاه کاری شماره ۳"};
         final String[] macPreferenceKeys = {"mac_pc_1", "mac_pc_2", "mac_pc_3"};
         final String[] defaultMacs = {"6C:4B:90:24:AE:F2", "", ""};
         final int[] computerColors = {
-                Color.rgb(27, 91, 151), Color.rgb(37, 112, 145), Color.rgb(74, 91, 155)
+                Color.rgb(36, 105, 165), Color.rgb(22, 126, 135), Color.rgb(93, 91, 166)
         };
         SharedPreferences devicePrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         for (int i = 0; i < 3; i++) {
             final int index = i;
-            LinearLayout pcCard = new LinearLayout(this);
-            pcCard.setOrientation(LinearLayout.VERTICAL);
-            pcCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            pcCard.setPadding(dp(13), dp(11), dp(13), dp(13));
-            GradientDrawable pcCardBg = new GradientDrawable();
-            pcCardBg.setColor(Color.WHITE);
-            pcCardBg.setCornerRadius(dp(17));
-            pcCardBg.setStroke(dp(1), Color.rgb(222, 230, 239));
-            pcCard.setBackground(pcCardBg);
-            pcCard.setElevation(dp(2));
+            LinearLayout pcCard = makeSurfaceCard(19, 13);
+            LinearLayout topRow = new LinearLayout(this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+            topRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-            TextView pcName = new TextView(this);
-            pcName.setText(computerNames[i]);
-            pcName.setTextSize(15);
-            pcName.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            pcName.setTextColor(Color.rgb(36, 53, 75));
-            pcCard.addView(pcName, params(-1, -2, 0, 0, 0, dp(7)));
+            ImageView pcIcon = iconBadge(i == 0 ? R.drawable.ic_laptop : R.drawable.ic_desktop,
+                    computerColors[i], blend(computerColors[i], Color.WHITE, 0.91f), 48);
+            topRow.addView(pcIcon, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-            macInputs[i] = makeInput("MAC مثل AA:BB:CC:DD:EE:FF", InputType.TYPE_CLASS_TEXT
+            LinearLayout pcTexts = new LinearLayout(this);
+            pcTexts.setOrientation(LinearLayout.VERTICAL);
+            pcTexts.setPadding(0, 0, dp(11), 0);
+            TextView pcName = textView(computerNames[i], 15, ink, true);
+            pcTexts.addView(pcName);
+            pcTexts.addView(textView(computerDetails[i] + "  •  Wake-on-LAN", 10, muted, false),
+                    params(-1, -2, 0, dp(4), 0, 0));
+            topRow.addView(pcTexts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            wolButtons[i] = makeIconButton("روشن کن", computerColors[i], R.drawable.ic_bolt);
+            wolButtons[i].setTextSize(12);
+            wolButtons[i].setPadding(dp(8), 0, dp(8), 0);
+            wolButtons[i].setEnabled(false);
+            wolButtons[i].setAlpha(0.48f);
+            wolButtons[i].setOnClickListener(v -> sendWolCommand(index));
+            topRow.addView(wolButtons[i], new LinearLayout.LayoutParams(dp(112), dp(45)));
+            pcCard.addView(topRow, params(-1, -2, 0, 0, 0, dp(12)));
+
+            TextView macLabel = textView("آدرس MAC", 11, muted, true);
+            pcCard.addView(macLabel, params(-1, -2, 0, 0, 0, dp(5)));
+            macInputs[i] = makeInput("AA:BB:CC:DD:EE:FF", InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
                     | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             macInputs[i].setTextDirection(View.TEXT_DIRECTION_LTR);
@@ -234,108 +284,229 @@ public class MainActivity extends Activity {
                 }
                 @Override public void afterTextChanged(Editable e) { }
             });
-            pcCard.addView(macInputs[i], params(-1, dp(49), 0, 0, 0, dp(9)));
-
-            wolButtons[i] = makeIconButton("روشن کردن " + computerNames[i], computerColors[i], R.drawable.ic_bolt);
-            wolButtons[i].setEnabled(false);
-            wolButtons[i].setAlpha(0.48f);
-            wolButtons[i].setOnClickListener(v -> sendWolCommand(index));
-            pcCard.addView(wolButtons[i], params(-1, dp(56), 0, 0, 0, 0));
-            root.addView(pcCard, params(-1, -2, 0, 0, 0, dp(11)));
+            pcCard.addView(macInputs[i], params(-1, dp(48), 0, 0, 0, 0));
+            root.addView(pcCard, params(-1, -2, 0, 0, 0, dp(10)));
         }
 
-        powerButton = makeIconButton("فشار دکمه پاور لپ‌تاپ  •  POWER", Color.rgb(25, 119, 83), R.drawable.ic_power);
+        // Dedicated physical power action for the Lenovo laptop servo.
+        LinearLayout powerCard = makeSurfaceCard(19, 14);
+        LinearLayout powerRow = new LinearLayout(this);
+        powerRow.setOrientation(LinearLayout.HORIZONTAL);
+        powerRow.setGravity(Gravity.CENTER_VERTICAL);
+        powerRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        ImageView powerIcon = iconBadge(R.drawable.ic_power, Color.rgb(28, 139, 97), Color.rgb(232, 247, 239), 47);
+        powerRow.addView(powerIcon, new LinearLayout.LayoutParams(dp(47), dp(47)));
+        LinearLayout powerTexts = new LinearLayout(this);
+        powerTexts.setOrientation(LinearLayout.VERTICAL);
+        powerTexts.setPadding(0, 0, dp(11), 0);
+        powerTexts.addView(textView("پاور فیزیکی لپ‌تاپ", 14, ink, true));
+        powerTexts.addView(textView("فشار دکمه پاور با سرووموتور", 10, muted, false),
+                params(-1, -2, 0, dp(4), 0, 0));
+        powerRow.addView(powerTexts, new LinearLayout.LayoutParams(0, -2, 1f));
+        powerButton = makeIconButton("POWER", Color.rgb(26, 132, 91), R.drawable.ic_power);
+        powerButton.setTextSize(12);
         powerButton.setEnabled(false);
         powerButton.setAlpha(0.48f);
         powerButton.setOnClickListener(v -> sendCommand("POWER"));
-        root.addView(powerButton, params(-1, dp(66), 0, 0, 0, dp(20)));
+        powerRow.addView(powerButton, new LinearLayout.LayoutParams(dp(112), dp(46)));
+        powerCard.addView(powerRow);
+        root.addView(powerCard, params(-1, -2, 0, 0, 0, dp(17)));
 
-        // PIR status card
+        // PIR sensor status panel.
+        LinearLayout motionOuter = new LinearLayout(this);
+        motionOuter.setOrientation(LinearLayout.VERTICAL);
+        motionOuter.setPadding(dp(14), dp(13), dp(14), dp(13));
+        motionOuter.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        motionOuter.setBackground(makeRounded(Color.WHITE, dp(21), border));
+        motionOuter.setElevation(dp(2));
+
+        LinearLayout motionHeader = new LinearLayout(this);
+        motionHeader.setOrientation(LinearLayout.HORIZONTAL);
+        motionHeader.setGravity(Gravity.CENTER_VERTICAL);
+        motionHeader.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        ImageView motionHeaderIcon = iconBadge(R.drawable.ic_motion, Color.rgb(36, 105, 165), Color.rgb(235, 243, 250), 42);
+        motionHeader.addView(motionHeaderIcon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout motionHeaderTexts = new LinearLayout(this);
+        motionHeaderTexts.setOrientation(LinearLayout.VERTICAL);
+        motionHeaderTexts.setPadding(0, 0, dp(10), 0);
+        motionHeaderTexts.addView(textView("پایش هوشمند حرکت", 15, ink, true));
+        motionHeaderTexts.addView(textView("سنسور حرکتی PIR • همگام با روبیکا", 10, muted, false),
+                params(-1, -2, 0, dp(3), 0, 0));
+        motionHeader.addView(motionHeaderTexts, new LinearLayout.LayoutParams(0, -2, 1f));
+        motionOuter.addView(motionHeader, params(-1, -2, 0, 0, 0, dp(11)));
+
         motionCard = new LinearLayout(this);
         motionCard.setOrientation(LinearLayout.HORIZONTAL);
         motionCard.setGravity(Gravity.CENTER_VERTICAL);
         motionCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        motionCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+        motionCard.setPadding(dp(13), dp(11), dp(13), dp(11));
+        motionCard.setBackground(makeRounded(Color.rgb(239, 243, 248), dp(16), Color.rgb(221, 229, 238)));
+
         motionIcon = new ImageView(this);
         motionIcon.setImageResource(R.drawable.ic_motion);
         motionIcon.setColorFilter(Color.rgb(120, 132, 148));
-        motionCard.addView(motionIcon, new LinearLayout.LayoutParams(dp(58), dp(58)));
+        motionCard.addView(motionIcon, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout motionTexts = new LinearLayout(this);
         motionTexts.setOrientation(LinearLayout.VERTICAL);
         motionTexts.setGravity(Gravity.CENTER_VERTICAL);
-        motionTexts.setPadding(dp(14), 0, dp(8), 0);
-        motionTitle = new TextView(this);
-        motionTitle.setText("پایش حرکت  (PIR)");
-        motionTitle.setTextColor(Color.rgb(35, 49, 68));
-        motionTitle.setTextSize(16);
-        motionTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        motionTexts.addView(motionTitle, params(-1, -2, 0, 0, 0, dp(5)));
-        motionDetail = new TextView(this);
-        motionDetail.setText("در انتظار وضعیت سنسور...");
-        motionDetail.setTextColor(Color.rgb(105, 116, 132));
-        motionDetail.setTextSize(12);
+        motionTexts.setPadding(0, 0, dp(10), 0);
+        motionTitle = textView("تشخیص حرکت (PIR)", 14, ink, true);
+        motionTexts.addView(motionTitle, params(-1, -2, 0, 0, 0, dp(4)));
+        motionDetail = textView("در انتظار وضعیت سنسور...", 11, muted, false);
+        motionDetail.setMaxLines(2);
         motionTexts.addView(motionDetail, params(-1, -2, 0, 0, 0, 0));
         motionCard.addView(motionTexts, new LinearLayout.LayoutParams(0, -2, 1f));
-        root.addView(motionCard, params(-1, dp(94), 0, 0, 0, dp(15)));
+        motionOuter.addView(motionCard, params(-1, -2, 0, 0, 0, 0));
+        root.addView(motionOuter, params(-1, -2, 0, 0, 0, dp(14)));
         setMotionWaiting("سرویس پایش پس‌زمینه پس از اتصال روشن می‌شود.");
 
-        status = new TextView(this);
-        status.setText("شماره روبیکا و شناسه یا نام‌کاربری ربات را وارد کن.");
-        status.setTextColor(Color.rgb(55, 70, 90));
-        status.setTextSize(13);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable statusBg = new GradientDrawable();
-        statusBg.setColor(Color.WHITE);
-        statusBg.setCornerRadius(dp(15));
-        statusBg.setStroke(dp(1), Color.rgb(226, 232, 240));
-        status.setBackground(statusBg);
-        root.addView(status, params(-1, -2, 0, 0, 0, dp(14)));
+        // Operation status panel.
+        LinearLayout statusCard = makeSurfaceCard(17, 13);
+        LinearLayout statusHeader = new LinearLayout(this);
+        statusHeader.setOrientation(LinearLayout.HORIZONTAL);
+        statusHeader.setGravity(Gravity.CENTER_VERTICAL);
+        statusHeader.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        ImageView statusIcon = iconBadge(R.drawable.ic_link, Color.rgb(93, 105, 127), Color.rgb(241, 244, 248), 34);
+        statusHeader.addView(statusIcon, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView statusCaption = textView("گزارش وضعیت", 13, ink, true);
+        statusCaption.setPadding(0, 0, dp(9), 0);
+        statusHeader.addView(statusCaption);
+        statusCard.addView(statusHeader, params(-1, -2, 0, 0, 0, dp(8)));
 
-        TextView note = new TextView(this);
-        note.setText("نکته: پس از اتصال، پایش زنده روبیکا در پس‌زمینه فعال می‌ماند. در گوشی‌های شیائومی، اجرای خودکار را مجاز و محدودیت باتری را روی «بدون محدودیت» قرار بده. برای توقف پایش از خروج حساب استفاده کن.");
-        note.setTextColor(Color.rgb(112, 79, 34));
-        note.setTextSize(12);
+        status = textView("شماره روبیکا و شناسه یا نام‌کاربری ربات را وارد کن.", 12,
+                Color.rgb(65, 81, 101), false);
+        status.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        status.setLineSpacing(dp(2), 1f);
+        status.setPadding(dp(12), dp(11), dp(12), dp(11));
+        status.setBackground(makeRounded(Color.rgb(246, 248, 251), dp(13), Color.rgb(231, 236, 243)));
+        statusCard.addView(status, params(-1, -2, 0, 0, 0, 0));
+        root.addView(statusCard, params(-1, -2, 0, 0, 0, dp(12)));
+
+        LinearLayout noteCard = new LinearLayout(this);
+        noteCard.setOrientation(LinearLayout.HORIZONTAL);
+        noteCard.setGravity(Gravity.CENTER_VERTICAL);
+        noteCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        noteCard.setPadding(dp(13), dp(12), dp(13), dp(12));
+        noteCard.setBackground(makeRounded(Color.rgb(255, 249, 235), dp(16), Color.rgb(245, 230, 199)));
+        TextView noteIcon = textView("i", 16, Color.rgb(157, 111, 34), true);
+        noteIcon.setGravity(Gravity.CENTER);
+        GradientDrawable noteIconBg = new GradientDrawable();
+        noteIconBg.setShape(GradientDrawable.OVAL);
+        noteIconBg.setColor(Color.rgb(250, 235, 205));
+        noteIcon.setBackground(noteIconBg);
+        noteCard.addView(noteIcon, new LinearLayout.LayoutParams(dp(29), dp(29)));
+        TextView note = textView("برای پایش در پس‌زمینه، اجرای خودکار را مجاز و محدودیت باتری را روی «بدون محدودیت» بگذار. برای توقف پایش از خروج حساب استفاده کن.",
+                10, Color.rgb(119, 88, 42), false);
         note.setLineSpacing(dp(2), 1f);
-        note.setPadding(dp(15), dp(14), dp(15), dp(14));
-        GradientDrawable noteBg = new GradientDrawable();
-        noteBg.setColor(Color.rgb(255, 244, 222));
-        noteBg.setCornerRadius(dp(17));
-        noteBg.setStroke(dp(1), Color.rgb(247, 226, 188));
-        note.setBackground(noteBg);
-        root.addView(note, params(-1, -2, 0, 0, 0, 0));
+        note.setPadding(0, 0, dp(10), 0);
+        noteCard.addView(note, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(noteCard, params(-1, -2, 0, 0, 0, 0));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
-        scroll.setBackgroundColor(Color.rgb(243, 247, 252));
+        scroll.setBackgroundColor(bg);
         scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
         setContentView(scroll);
+    }
+
+    private TextView textView(String value, int sizeSp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        view.setTypeface(Typeface.DEFAULT, bold ? Typeface.BOLD : Typeface.NORMAL);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setIncludeFontPadding(true);
+        return view;
+    }
+
+    private LinearLayout makeSurfaceCard(int radiusDp, int paddingDp) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp));
+        card.setBackground(makeRounded(Color.WHITE, dp(radiusDp), Color.rgb(228, 235, 243)));
+        card.setElevation(dp(2));
+        return card;
+    }
+
+    private GradientDrawable makeRounded(int fillColor, int radiusPx, int strokeColor) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fillColor);
+        drawable.setCornerRadius(radiusPx);
+        if (strokeColor != Color.TRANSPARENT) drawable.setStroke(dp(1), strokeColor);
+        return drawable;
+    }
+
+    private ImageView iconBadge(int iconRes, int iconColor, int fillColor, int sizeDp) {
+        ImageView image = new ImageView(this);
+        image.setImageResource(iconRes);
+        image.setColorFilter(iconColor);
+        image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        GradientDrawable badge = new GradientDrawable();
+        badge.setShape(GradientDrawable.OVAL);
+        badge.setColor(fillColor);
+        image.setBackground(badge);
+        int inset = sizeDp > 44 ? 11 : 9;
+        image.setPadding(dp(inset), dp(inset), dp(inset), dp(inset));
+        return image;
+    }
+
+    private TextView makePill(String value, int textColor, int backgroundColor) {
+        TextView pill = textView(value, 10, textColor, true);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(11), 0, dp(11), 0);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(backgroundColor);
+        shape.setCornerRadius(dp(30));
+        shape.setStroke(dp(1), 0x33FFFFFF);
+        pill.setBackground(shape);
+        return pill;
+    }
+
+    private LinearLayout sectionHeading(String title, String subtitle, int iconRes) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        ImageView icon = iconBadge(iconRes, Color.rgb(43, 105, 150), Color.rgb(230, 240, 248), 39);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(39), dp(39)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(0, 0, dp(10), 0);
+        texts.addView(textView(title, 15, Color.rgb(29, 48, 69), true));
+        texts.addView(textView(subtitle, 10, Color.rgb(111, 126, 144), false),
+                params(-1, -2, 0, dp(3), 0, 0));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
     }
 
     private EditText makeInput(String hint, int inputType) {
         EditText edit = new EditText(this);
         edit.setSingleLine(true);
-        edit.setTextSize(14);
+        edit.setTextSize(13);
         edit.setHint(hint);
         edit.setInputType(inputType);
         edit.setTextColor(Color.rgb(28, 41, 59));
         edit.setHintTextColor(Color.rgb(130, 140, 153));
-        edit.setPadding(dp(16), 0, dp(16), 0);
+        edit.setPadding(dp(15), 0, dp(15), 0);
         edit.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.WHITE);
-        bg.setCornerRadius(dp(16));
-        bg.setStroke(dp(1), Color.rgb(215, 225, 237));
+        bg.setCornerRadius(dp(13));
+        bg.setStroke(dp(1), Color.rgb(220, 228, 237));
         edit.setBackground(bg);
+        edit.setSelectAllOnFocus(false);
+        edit.setBackgroundTintList(null);
         return edit;
     }
 
     private Button makeIconButton(String text, int color, int iconRes) {
         Button button = new Button(this);
         button.setText(text);
-        button.setTextSize(15);
+        button.setTextSize(14);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(Color.WHITE);
         button.setAllCaps(false);
@@ -346,12 +517,14 @@ public class MainActivity extends Activity {
         GradientDrawable shape = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{color, blend(color, Color.BLACK, 0.12f)});
-        shape.setCornerRadius(dp(17));
+        shape.setCornerRadius(dp(15));
         shape.setStroke(dp(1), blend(color, Color.WHITE, 0.20f));
         android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x33FFFFFF), shape, null);
         button.setBackground(ripple);
-        button.setElevation(dp(3));
+        button.setElevation(dp(2));
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
 
         android.graphics.drawable.Drawable icon = getDrawable(iconRes).mutate();
         icon.setTint(Color.WHITE);
@@ -363,7 +536,7 @@ public class MainActivity extends Activity {
     private Button makeOutlinedIconButton(String text, int color, int iconRes) {
         Button button = new Button(this);
         button.setText(text);
-        button.setTextSize(13);
+        button.setTextSize(12);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(color);
         button.setAllCaps(false);
@@ -372,7 +545,7 @@ public class MainActivity extends Activity {
         button.setPadding(dp(16), 0, dp(16), 0);
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(Color.rgb(255, 242, 242));
-        shape.setCornerRadius(dp(15));
+        shape.setCornerRadius(dp(13));
         shape.setStroke(dp(1), Color.rgb(239, 198, 198));
         button.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x22AE393E), shape, null));
@@ -591,7 +764,7 @@ public class MainActivity extends Activity {
         motionIcon.setColorFilter(Color.rgb(120, 132, 148));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.rgb(238, 242, 247));
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(15));
         bg.setStroke(dp(1), Color.rgb(220, 226, 234));
         motionCard.setBackground(bg);
     }
@@ -605,7 +778,7 @@ public class MainActivity extends Activity {
         motionIcon.setColorFilter(accent);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(detected ? Color.rgb(255, 235, 232) : Color.rgb(231, 246, 239));
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(15));
         bg.setStroke(dp(1), detected ? Color.rgb(242, 196, 190) : Color.rgb(190, 225, 207));
         motionCard.setBackground(bg);
     }
