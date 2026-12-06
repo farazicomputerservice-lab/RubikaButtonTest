@@ -20,6 +20,7 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -42,6 +43,8 @@ public class MainActivity extends Activity {
     private ImageView motionIcon;
     private TextView motionTitle;
     private TextView motionDetail;
+    private CheckBox alarmToggle;
+    private Button stopAlarmButton;
     private boolean connected = false;
     private boolean promptVisible = false;
     private boolean receiverRegistered = false;
@@ -357,7 +360,43 @@ public class MainActivity extends Activity {
         motionDetail.setMaxLines(2);
         motionTexts.addView(motionDetail, params(-1, -2, 0, 0, 0, 0));
         motionCard.addView(motionTexts, new LinearLayout.LayoutParams(0, -2, 1f));
-        motionOuter.addView(motionCard, params(-1, -2, 0, 0, 0, 0));
+        motionOuter.addView(motionCard, params(-1, -2, 0, 0, 0, dp(9)));
+
+        LinearLayout alarmControls = new LinearLayout(this);
+        alarmControls.setOrientation(LinearLayout.HORIZONTAL);
+        alarmControls.setGravity(Gravity.CENTER_VERTICAL);
+        alarmControls.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        alarmToggle = new CheckBox(this);
+        alarmToggle.setText("پخش زنگ هشدار هنگام تشخیص حرکت");
+        alarmToggle.setTextSize(12);
+        alarmToggle.setTextColor(ink);
+        alarmToggle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        alarmToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(36, 105, 165)));
+        alarmToggle.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        alarmToggle.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("motion_alarm_enabled", true));
+        alarmToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("motion_alarm_enabled", isChecked).apply();
+            sendAlarmPreference(isChecked);
+            status.setText(isChecked
+                    ? "زنگ هشدار حرکت فعال شد."
+                    : "صدای هشدار غیرفعال شد؛ اعلان حرکت همچنان نمایش داده می‌شود.");
+        });
+        alarmControls.addView(alarmToggle, new LinearLayout.LayoutParams(0, dp(48), 1f));
+
+        stopAlarmButton = makeOutlinedIconButton("قطع صدا", Color.rgb(174, 57, 62), R.drawable.ic_alarm);
+        stopAlarmButton.setTextSize(11);
+        stopAlarmButton.setVisibility(View.GONE);
+        stopAlarmButton.setOnClickListener(v -> {
+            Intent alarmIntent = new Intent(this, RubikaSyncService.class);
+            alarmIntent.setAction(RubikaSyncService.ACTION_STOP_ALARM);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(alarmIntent);
+            else startService(alarmIntent);
+            status.setText("صدای هشدار متوقف شد؛ پایش حرکت ادامه دارد.");
+        });
+        alarmControls.addView(stopAlarmButton, new LinearLayout.LayoutParams(dp(104), dp(42)));
+        motionOuter.addView(alarmControls, params(-1, -2, 0, 0, 0, 0));
+
         root.addView(motionOuter, params(-1, -2, 0, 0, 0, dp(14)));
         setMotionWaiting("سرویس پایش پس‌زمینه پس از اتصال روشن می‌شود.");
 
@@ -564,6 +603,16 @@ public class MainActivity extends Activity {
         return Color.rgb(r, g, b);
     }
 
+    private void sendAlarmPreference(boolean enabled) {
+        // Persist the choice even while logged out; the service reads it on the next PIR event.
+        if (!connected) return;
+        Intent intent = new Intent(this, RubikaSyncService.class);
+        intent.setAction(RubikaSyncService.ACTION_SET_ALARM_ENABLED);
+        intent.putExtra(RubikaSyncService.EXTRA_ENABLED, enabled);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
+        else startService(intent);
+    }
+
     private void beginLogin() {
         String phone = phoneInput.getText().toString().trim();
         String target = targetInput.getText().toString().trim();
@@ -640,7 +689,15 @@ public class MainActivity extends Activity {
         } else if ("MOTION_OFF".equals(event)) {
             setMotionState(false);
             restoreMotionState();
-            status.setText("پیام پایان حرکت از روبیکا دریافت شد.");
+            status.setText("پیام پایان حرکت از روبیکا دریافت شد؛ صدای هشدار قطع شد.");
+        } else if ("ALARM_PLAYING".equals(event)) {
+            status.setText("زنگ هشدار حرکت در حال پخش است.");
+        } else if ("ALARM_STOPPED".equals(event)) {
+            status.setText("صدای هشدار متوقف شد.");
+        } else if ("ALARM_DISABLED".equals(event)) {
+            status.setText("صدای هشدار غیرفعال است؛ اعلان حرکت فعال می‌ماند.");
+        } else if (event.startsWith("ALARM_ERROR|")) {
+            status.setText(event.substring("ALARM_ERROR|".length()));
         } else if ("MOTION_WAIT".equals(event)) {
             setMotionWaiting("سنسور PIR در حال آماده‌سازی است.");
         } else if (event.startsWith("MOTION_ERROR|")) {
@@ -761,6 +818,7 @@ public class MainActivity extends Activity {
         if (motionTitle == null || motionDetail == null || motionIcon == null || motionCard == null) return;
         motionTitle.setText("تشخیص حرکت (PIR)");
         motionDetail.setText(detail);
+        if (stopAlarmButton != null) stopAlarmButton.setVisibility(View.GONE);
         motionIcon.setColorFilter(Color.rgb(120, 132, 148));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.rgb(238, 242, 247));
@@ -770,6 +828,7 @@ public class MainActivity extends Activity {
     }
 
     private void setMotionState(boolean detected) {
+        if (stopAlarmButton != null) stopAlarmButton.setVisibility(detected ? View.VISIBLE : View.GONE);
         motionTitle.setText(detected ? "حرکت تشخیص داده شد" : "محیط آرام است");
         motionDetail.setText(detected
                 ? "هشدار زنده از Wemos و روبیکا دریافت شد."
